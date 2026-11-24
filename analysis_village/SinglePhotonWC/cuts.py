@@ -179,6 +179,10 @@ PRESELECTION = {
 # Score thresholds per tuning. Tuned on the Nov18 sample (new vertexing),
 # both file halves: eff x purity of the worse half, NC pi0 purity-first.
 SCORE_CUTS = dict(wc_numu=-0.1, ub_numu=1.2, ub_other=-0.1, ub_ncpi0=0.05, wc_nue=6.5)
+# With the numu_round3af numu score (numu_score_3af, numu_bdt.py) on wc_numu: retuned on the
+# Nov24 sample (compare_numu_score.py, same figure of merit): eff 23.8%, purity 24.6%, against
+# 23.5% / 25.3% for the shipped score retuned on the same grid (eff x purity 5.85 vs 5.95%).
+SCORE_CUTS_NUMU3AF = dict(wc_numu=1.0, ub_numu=0.8, ub_other=-0.2, ub_ncpi0=0.05, wc_nue=6.5)
 # Previous tuning (Nov14, on the Nov11 sample with the old vertexing)
 SCORE_CUTS_NOV14 = dict(wc_numu=0.4, ub_numu=1.0, ub_other=0.2, ub_ncpi0=0.0, wc_nue=7.0)
 
@@ -228,14 +232,15 @@ def narrow_shower_2d(df):
     return ~(df.shw1_a68 >= a68_limit(df.shw_sp_energy)) & (df.shw_sp_energy < SHOWER_E_MAX)
 
 
-def ub_selection(th=SCORE_CUTS, ncpi0="shape"):
+def ub_selection(th=SCORE_CUTS, ncpi0="shape", numu="numu_score"):
     """ncpi0: "shape" (narrow_shower), "shape2d" (narrow_shower_2d) or "bdt"
-    (the uB NC pi0 BDT)."""
+    (the uB NC pi0 BDT). numu: the Wire-Cell numu score column of the wc_numu
+    cut, numu_score (shipped weights) or numu_score_3af (numu_bdt.py)."""
     cap = {"shower_e_max": lambda df: df.shw_sp_energy < SHOWER_E_MAX}
     pi0 = {"shape": {"narrow_shower": narrow_shower, **cap}, "shape2d": {"narrow_shower": narrow_shower_2d},
            "bdt": {"ub_ncpi0": lambda df: df.ub_ncpi0 > th["ub_ncpi0"]}}[ncpi0]
     return {
-        "wc_numu": lambda df: df.numu_score < th["wc_numu"],
+        "wc_numu": lambda df: df[numu] < th["wc_numu"],
         "ub_numu": lambda df: df.ub_numu > th["ub_numu"],
         "ub_other": lambda df: df.ub_other > th["ub_other"],
         **pi0,
@@ -261,6 +266,9 @@ CHAINS = {
     "presel+uboone_shape2d": {**PRESELECTION, **ub_selection(ncpi0="shape2d")},
     "presel+uboone_ncpi0bdt": {**PRESELECTION, **ub_selection(ncpi0="bdt")},
     "presel+uboone_nov14": {**PRESELECTION, **ub_selection(SCORE_CUTS_NOV14, ncpi0="bdt")},
+    # the numu_round3af score in place of the shipped one, the thresholds unchanged
+    "presel+uboone_numu3af_oldcuts": {**PRESELECTION, **ub_selection(numu="numu_score_3af")},
+    "presel+uboone_numu3af": {**PRESELECTION, **ub_selection(SCORE_CUTS_NUMU3AF, numu="numu_score_3af")},
 }
 
 
