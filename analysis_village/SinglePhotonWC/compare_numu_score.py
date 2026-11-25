@@ -38,7 +38,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, cutflow  # noqa: E402
-from analysis_village.SinglePhotonWC.plot_selection import GROUPS, load_cached, stack  # noqa: E402
+from analysis_village.SinglePhotonWC.plot_selection import GROUPS, load_cached, stack, fs  # noqa: E402
 
 GRID = dict(   # threshold values scanned per score cut (the current ones are on the grid)
     wc_numu=np.round(np.arange(-2.0, 2.01, 0.2), 2),
@@ -101,10 +101,10 @@ def plot_nminus1(w, sc, out):
         s = cuts.is_signal_cat(q.cat)
         k = q[col] < cuts.SCORE_CUTS["wc_numu"]
         a.set_title("%s (overflow in the end bins)\ncut < %g keeps %.1f%% of signal, %.1f%% of background (all other cuts applied)"
-                    % (lab, cuts.SCORE_CUTS["wc_numu"], 100 * k[s].mean(), 100 * k[~s].mean()), loc="left", fontsize=10)
+                    % (lab, cuts.SCORE_CUTS["wc_numu"], 100 * k[s].mean(), 100 * k[~s].mean()), loc="left", fontsize=fs(10))
         a.set_xlabel(col)
     axs[0].set_ylabel("candidates / 1e20 POT")
-    axs[1].legend(frameon=False, fontsize=8)
+    axs[1].legend(frameon=False, fontsize=fs(8))
     fig.tight_layout()
     fig.savefig(os.path.join(out, "numu_scores_nminus1.png"), dpi=130)
     plt.close(fig)
@@ -137,8 +137,8 @@ def plot_scan(w, m, best, out):
     a.plot([], [], "s", color="#555", label="threshold %g (retuned)" % best["wc_numu"])
     a.set_xlabel("purity [%]")
     a.set_ylabel("efficiency [%]")
-    a.set_title("Scanning the wc_numu threshold (cut: score < threshold)", loc="left", fontsize=10.5)
-    a.legend(frameon=False, fontsize=9)
+    a.set_title("Scanning the wc_numu threshold (cut: score < threshold)", loc="left", fontsize=fs(10.5))
+    a.legend(frameon=False, fontsize=fs(9))
     a.grid(alpha=0.25)
     fig.tight_layout()
     fig.savefig(os.path.join(out, "numu_cut_scan.png"), dpi=130)
@@ -160,13 +160,13 @@ def plot_selections(res, sc, out):
         errs = [r.eff_err, r.purity_err, r.eff * r.purity / 100 * np.hypot(r.eff_err / r.eff, r.purity_err / r.purity)]
         wd = 0.8 / len(names)
         b = a.bar(x + (i - (len(names) - 1) / 2) * wd, vals, wd * 0.92, yerr=errs, color=COLORS[n], label=res[n]["label"], capsize=3)
-        a.bar_label(b, fmt="%.1f", padding=2, fontsize=8.5)
+        a.bar_label(b, fmt="%.1f", padding=2, fontsize=fs(8.5))
     a.set_xticks(x)
     a.set_xticklabels(["efficiency [%]", "purity [%]", "eff × purity [%]"])
     top = max(max(r.eff + r.eff_err, r.purity + r.purity_err) for r in (res[n]["row"] for n in names))
     a.set_ylim(0, 1.15 * top)
-    a.legend(frameon=False, fontsize=9, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=2)
-    a.set_title("After the full selection (MC)", loc="left", fontsize=10.5)
+    a.legend(frameon=False, fontsize=fs(9), loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=2)
+    a.set_title("After the full selection (MC)", loc="left", fontsize=fs(10.5))
     a = axs[1]
     left = np.zeros(len(names))
     for lab, cs, c in BKG:
@@ -174,10 +174,10 @@ def plot_selections(res, sc, out):
         a.barh(np.arange(len(names)), v, left=left, color=c, label=lab, edgecolor="white", linewidth=0.6)
         left += v
     a.set_yticks(np.arange(len(names)))
-    a.set_yticklabels([res[n]["label"] for n in names], fontsize=9)
+    a.set_yticklabels([res[n]["label"] for n in names], fontsize=fs(9))
     a.set_xlabel("background candidates / 1e20 POT")
-    a.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
-    a.set_title("Background make-up after the full selection", loc="left", fontsize=10.5)
+    a.legend(frameon=False, fontsize=fs(8), loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
+    a.set_title("Background make-up after the full selection", loc="left", fontsize=fs(10.5))
     fig.tight_layout()
     fig.savefig(os.path.join(out, "numu_selections.png"), dpi=130)
     plt.close(fig)
@@ -197,7 +197,7 @@ def plot_energy(res, sc, out):
     for a in axs:
         a.set_xlabel("shw_sp_energy [MeV]")
         a.set_ylim(bottom=0)
-        a.legend(frameon=False, fontsize=9, title="candidates / 1e20 POT")
+        a.legend(frameon=False, fontsize=fs(9), title="candidates / 1e20 POT")
     axs[0].set_ylabel("candidates / 1e20 POT / 100 MeV")
     fig.tight_layout()
     fig.savefig(os.path.join(out, "numu_final_energy.png"), dpi=130)

@@ -48,6 +48,13 @@ from analysis_village.SinglePhotonWC import cutflow  # noqa: E402
 
 plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dune.mplstyle"))
 
+FONT_SCALE = 1.35   # on every explicit text size below (the axis labels and ticks come from dune.mplstyle)
+
+
+def fs(size):
+    return FONT_SCALE * size
+
+
 GROUPS = [   # label, truth categories, colour
     ("Signal: NC $\\pi^0$ 1$\\gamma$", [1], "#2a78d6"),
     ("Signal: NC $\\Delta\\to N\\gamma$", [0], "#e87ba4"),
@@ -75,7 +82,7 @@ def keep_marker(ax, thr, sense, **kw):
     """Dashed line at the threshold, with an arrow to the kept side."""
     ax.axvline(thr, color="#222", lw=1.6, ls="--")
     ax.text(thr, 0.95, "  keep $\\rightarrow$" if sense == ">" else "$\\leftarrow$ keep  ", transform=ax.get_xaxis_transform(),
-            ha="left" if sense == ">" else "right", va="center", fontsize=9.5, **kw)
+            ha="left" if sense == ">" else "right", va="center", fontsize=fs(9.5), **kw)
 
 
 ENERGY_BINS = np.arange(0, cuts.SHOWER_E_MAX + 1, 100)   # shw_sp_energy after the full selection
@@ -109,32 +116,33 @@ def plot_energy(w, chain, sc, out, syst=None):
     ax.set_ylabel("candidates / 1e20 POT / 100 MeV")
     ax.set_ylim(0, 1.8 * ax.get_ylim()[1])   # room for the legend
     ax.set_title("After full selection: %.0f signal + %.0f background / 1e20 POT (%d MC candidates); purity %.0f%%"
-                 % (s.sum() * sc, (~s).sum() * sc, len(sel), 100 * s.mean()), fontsize=10, loc="left")
-    ax.legend(frameon=False, fontsize=8.5)
+                 % (s.sum() * sc, (~s).sum() * sc, len(sel), 100 * s.mean()), fontsize=fs(10), loc="left")
+    ax.legend(frameon=False, fontsize=fs(8.5))
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "final_shower_energy.png"), dpi=150)
+    fig.savefig(os.path.join(out, "final_shower_energy.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
 def plot_scores(w, chain, sc, pot, out):
-    fig, axs = plt.subplots(2, 3, figsize=(18, 10))
+    fig, axs = plt.subplots(2, 3, figsize=(24, 13))
     axs = axs.ravel()
     for a, (cut, var, lab, bins, thr, sense) in zip(axs, [x for x in SCORES if x[0] in chain]):
         q = w[cuts.passes(w, {k: v for k, v in chain.items() if k != cut})]
         stack(a, q, var, bins, sc)
         keep_marker(a, thr, sense, color="#222")
         sig, keep = cuts.is_signal_cat(q.cat), chain[cut](q)
-        a.set_title("%s  (cut %s %g)\nall other cuts applied: this cut keeps %.0f%% of signal, %.0f%% of background"
-                    % (lab, sense, thr, 100 * keep[sig].mean(), 100 * keep[~sig].mean()), fontsize=9.5, loc="left")
+        a.set_title("%s  (cut %s %g)\nkeeps %.0f%% of signal, %.0f%% of background"
+                    % (lab, sense, thr, 100 * keep[sig].mean(), 100 * keep[~sig].mean()), fontsize=fs(9.5), loc="left")
         a.set_xlabel(var if isinstance(var, str) else lab)
         a.set_ylabel("candidates / 1e20 POT")
+    for a in axs[len([x for x in SCORES if x[0] in chain]):]:
+        a.axis("off")
     h, l = axs[0].get_legend_handles_labels()
-    axs[-1].axis("off")
-    axs[-1].legend(h, [x.rsplit(" (", 1)[0] for x in l], frameon=False, fontsize=10, loc="center")
+    fig.legend(h, [x.rsplit(" (", 1)[0] for x in l], frameon=False, fontsize=fs(10), loc="center left", bbox_to_anchor=(0.835, 0.5))
     fig.suptitle("Score distributions with every other selection cut applied (N$-$1), %.2e POT; hatched band: MC statistics" % pot,
-                 fontsize=12)
-    fig.tight_layout(rect=(0, 0, 1, 0.96))
-    fig.savefig(os.path.join(out, "final_scores_nminus1.png"), dpi=140)
+                 fontsize=fs(12))
+    fig.tight_layout(rect=(0, 0, 0.83, 0.96))
+    fig.savefig(os.path.join(out, "final_scores_nminus1.png"), dpi=120, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -195,19 +203,19 @@ def plot_sequential(w, chain, sc, pot, out):
         mid = 0.5 * (bins[1:] + bins[:-1])   # MC statistics
         a.errorbar(mid, hb, np.sqrt(hb * sc), fmt="none", ecolor="#52514e", elinewidth=1)
         a.errorbar(mid, hs * k, np.sqrt(hs * sc) * k, fmt="none", ecolor=SIG_BKG[0][1], elinewidth=1.2)
-        a.legend(fontsize=12, loc="upper right")
+        a.legend(fontsize=fs(12), loc="upper right")
         a.grid(axis="y", alpha=0.25, lw=0.5)
         if thr is None:   # one_shower: keep the == 1 bin
             keep = x == 1
             a.axvspan(0.5, 1.5, color="#2a78d6", alpha=0.08)
-            a.text(1, 0.95, "keep", transform=a.get_xaxis_transform(), ha="center", va="center", fontsize=9.5)
+            a.text(1, 0.95, "keep", transform=a.get_xaxis_transform(), ha="center", va="center", fontsize=fs(9.5))
         else:
             keep = x > thr if sense == ">" else x < thr
             keep_marker(a, thr, sense)
         part = {_fv_wall: " (wall part)", _fv_cathode: " (cathode part)"}.get(var, "") if callable(var) else ""
         a.set_title("%s%s, after %s: %.0f sig + %.0f bkg / 1e20 POT\nremoves %.0f%% of signal, %.0f%% of background reaching it"
                     % (cut, part, "fv wall part" if part == " (cathode part)" else before, sig.sum() * sc, (~sig).sum() * sc,
-                       100 * (~keep[sig]).mean(), 100 * (~keep[~sig]).mean()), fontsize=10, loc="left")
+                       100 * (~keep[sig]).mean(), 100 * (~keep[~sig]).mean()), fontsize=fs(10), loc="left")
         a.set_xlabel(lab)
         a.set_ylabel("candidates / 1e20 POT")
     for a in axs[len(seq):]:
@@ -215,11 +223,11 @@ def plot_sequential(w, chain, sc, pot, out):
     from matplotlib.patches import Patch
     axs[len(seq)].legend([Patch(color=SIG_BKG[1][1]), plt.Line2D([], [], color=SIG_BKG[0][1], lw=2.5)],
                          ["background", "signal (scaled up where the panel says × k)\nerror bars: MC statistics"],
-                         frameon=False, fontsize=13, loc="center")
+                         frameon=False, fontsize=fs(13), loc="center")
     fig.suptitle("Selection variables in cut order: each panel has every earlier cut applied (%.2e POT). "
-                 "Candidates; wc_valid and vertex are not shown." % pot, fontsize=12)
+                 "Candidates; wc_valid and vertex are not shown." % pot, fontsize=fs(12))
     fig.tight_layout(rect=(0, 0, 1, 0.965))
-    fig.savefig(os.path.join(out, "selection_sequential.png"), dpi=130)
+    fig.savefig(os.path.join(out, "selection_sequential.png"), dpi=130, bbox_inches="tight")
     plt.close(fig)
 
 LAB = {   # stage labels of the eff / purity and composition plots
@@ -258,18 +266,19 @@ def display_chain(chain):
 
 def plot_eff_purity(t, pot, out):
     x = np.arange(len(t))
-    fig, axs = plt.subplots(2, 1, figsize=(13, 7.5), sharex=True)
+    fig, axs = plt.subplots(2, 1, figsize=(16, 10), sharex=True)
     for ax, col, ylab, top in [(axs[0], "eff", "signal efficiency [%]", 112), (axs[1], "purity", "purity [%]", 50)]:
         ax.errorbar(x, t[col], t[col + "_err"].fillna(0), fmt="o-", color="#2a78d6", lw=2, ms=6, capsize=3)
         for i, (v, e) in enumerate(zip(t[col], t[col + "_err"].fillna(0))):
-            ax.annotate("%.1f" % v, (i, v + e), textcoords="offset points", xytext=(0, 5), ha="center", fontsize=8, color=INK)
+            ax.annotate("%.1f" % v, (i, v + e), textcoords="offset points", xytext=(0, 5), ha="center", fontsize=fs(8), color=INK)
         ax.set_ylabel(ylab)
         ax.set_ylim(0, top)
-    axs[1].set_xticks(x, [LAB.get(n, n) for n in t.index], fontsize=8.5)
-    axs[0].set_title("Selection efficiency and purity by stage (SBND MC, %.2g POT; signal: 1 contained photon, vertex and "
-                     "conversion in the 10 cm FV); binomial MC-statistics errors" % pot, loc="left", color=INK, fontsize=11)
+    axs[1].set_xticks(x, [LAB.get(n, n).replace("\n", " ") for n in t.index], fontsize=fs(8.5), rotation=35, ha="right",
+                      rotation_mode="anchor")
+    axs[0].set_title("Selection efficiency and purity by stage (SBND MC, %.2g POT)\nsignal: 1 contained photon, vertex and "
+                     "conversion in the 10 cm FV; binomial MC-statistics errors" % pot, loc="left", color=INK, fontsize=fs(11))
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "selection_eff_purity.png"), dpi=140)
+    fig.savefig(os.path.join(out, "selection_eff_purity.png"), dpi=130, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -277,7 +286,7 @@ def plot_composition(t, pot, out):
     lab = cuts.CATEGORY_LABELS
     R = pd.DataFrame({g: t[[lab[c] for c in cs]].sum(1) for g, cs, _ in COMPOSITION})
     V = R.div(R.sum(1), axis=0) * 100
-    fig, ax = plt.subplots(figsize=(11, 7))
+    fig, ax = plt.subplots(figsize=(14, 11))
     y = np.arange(len(R))[::-1]
     left = np.zeros(len(R))
     for g, _, c in COMPOSITION:
@@ -289,14 +298,14 @@ def plot_composition(t, pot, out):
     ax.set_yticks(y, [LAB.get(n, n).replace("\n", " ") for n in R.index])
     for yi, (n, r) in zip(y, t.iterrows()):
         ax.text(101, yi, "%.1f ± %.1f%%" % (r.purity, r.purity_err) if r.purity_err > 0.05 else "%.1f%%" % r.purity,
-                va="center", fontsize=8.5, color=INK)
-    ax.text(101, y[0] + 0.7, "signal", fontsize=8.5, color=INK)
+                va="center", fontsize=fs(8.5), color=INK)
+    ax.text(101, y[0] + 0.7, "signal", fontsize=fs(8.5), color=INK)
     h, l = ax.get_legend_handles_labels()
-    fig.legend(h, l, frameon=False, fontsize=9, loc="lower center", ncol=3)
+    fig.legend(h, l, frameon=False, fontsize=fs(9), loc="lower center", ncol=2)
     fig.suptitle("What survives each stage: composition of the passing candidates (%.2g POT)" % pot, x=0.01, ha="left",
-                 color=INK, fontsize=12)
-    fig.tight_layout(rect=(0, 0.11, 0.94, 1))
-    fig.savefig(os.path.join(out, "selection_composition.png"), dpi=140)
+                 color=INK, fontsize=fs(12))
+    fig.tight_layout(rect=(0, 0.17, 0.93, 0.97))
+    fig.savefig(os.path.join(out, "selection_composition.png"), dpi=130, bbox_inches="tight")
     plt.close(fig)
     return R
 
@@ -331,7 +340,7 @@ def frac_uncertainty(sel, wgt, pot, data_pot, bins=ENERGY_BINS):
 def plot_frac_uncertainty(w, chain, pot, out, wgt=None, data_pot=(1e20,), bins=UNC_BINS):
     sel = w[cuts.passes(w, chain)]
     U = frac_uncertainty(sel, wgt, pot, data_pot, bins)
-    fig, ax = plt.subplots(figsize=(9.5, 5.8))
+    fig, ax = plt.subplots(figsize=(11, 8.5))
     comps = [c for c in ["total", "flux", "genie", "g4", "MC stat"] if c in U] + [c for c in U if c.startswith("data stat")]
     for i, c in enumerate(comps):
         col, ls, lw = UNC_STYLE.get(c, UNC_STYLE["data stat"])
@@ -346,10 +355,10 @@ def plot_frac_uncertainty(w, chain, pot, out, wgt=None, data_pot=(1e20,), bins=U
     ax.set_xlabel("reco energy of the counted shower, shw_sp_energy [MeV]")
     ax.set_ylabel("fractional uncertainty [%]")
     ax.set_title("Uncertainty on the selected rate after the full selection (%d MC candidates)%s" % (len(sel), "" if "syst" in U else
-                 ": no systematic weights in the inputs"), fontsize=10, loc="left")
-    ax.legend(frameon=False, fontsize=9, loc="upper left")
+                 ": no systematic weights in the inputs"), fontsize=fs(10), loc="left")
+    ax.legend(frameon=False, fontsize=fs(9), loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=1)
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "final_frac_uncertainty.png"), dpi=150)
+    fig.savefig(os.path.join(out, "final_frac_uncertainty.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
     U.to_csv(os.path.join(out, "final_frac_uncertainty.csv"), float_format="%.4g")
     return U
@@ -391,18 +400,18 @@ def plot_multiplicity(w, pot, out, var="pf_n_em_primary", L=5):
     for i in range(L + 1):
         for k in range(L + 1):
             if M.values[i, k]:
-                a.text(k, i, "%.0f%%\n%d" % (100 * R.values[i, k], M.values[i, k]), ha="center", va="center", fontsize=8.5,
+                a.text(k, i, "%.0f%%\n%d" % (100 * R.values[i, k], M.values[i, k]), ha="center", va="center", fontsize=fs(8.5),
                        color="white" if R.values[i, k] > 0.55 else "#222")
     a.set_xticks(range(L + 1)); a.set_xticklabels(tk); a.set_yticks(range(L + 1))
     a.set_yticklabels(["%s  (%d)" % (t, n) for t, n in zip(tk, M.sum(1))])
     a.set_xlabel("RECO: %s" % var); a.set_ylabel("TRUE: prompt photons + primary e$^\\pm$  (candidates)")
     d0 = M.values[0, 0] / M.values[0].sum(); d1 = np.trace(M.values[1:L, 1:L]) / M.values[1:].sum()
-    a.set_title("reco = truth: %.0f%% of candidates with true $\\geq$1, %.0f%% with true 0" % (100 * d1, 100 * d0), fontsize=10.5)
+    a.set_title("reco = truth: %.0f%% of candidates with true $\\geq$1, %.0f%% with true 0" % (100 * d1, 100 * d0), fontsize=fs(10.5))
     fig.colorbar(im, cax=cax, label="fraction of the true row")
-    fig.text(0.6, 0.85, MULT_TEXT % len(nu), va="top", fontsize=10)
+    fig.text(0.6, 0.85, MULT_TEXT % len(nu), va="top", fontsize=fs(10))
     fig.suptitle("Wire-Cell primary e/$\\gamma$ shower count vs truth after preselection (%.2e POT)\n"
-                 "row-normalised %%, MC candidates below" % pot, fontsize=11.5)
-    fig.savefig(os.path.join(out, "presel_shower_multiplicity.png"), dpi=140)
+                 "row-normalised %%, MC candidates below" % pot, fontsize=fs(11.5))
+    fig.savefig(os.path.join(out, "presel_shower_multiplicity.png"), dpi=140, bbox_inches="tight")
     plt.close(fig)
     return R
 
@@ -452,17 +461,17 @@ def plot_xsec_breakdown(w, chain, wgt, out, n_top=12):
     for v, dy, col, lab, n in [(vs, h / 2, "#2a78d6", "signal", sig.sum()), (vb, -h / 2, "#eb6834", "background", (~sig).sum())]:
         ax.barh(y + dy, v, height=h - 0.04, color=col, label="%s (%d MC candidates)" % (lab, n))
         for yi, vi in zip(y + dy, v):
-            ax.text(vi + 0.3, yi, "%.1f%%" % vi, va="center", fontsize=8.5, color="#1f1f1e")
-    ax.set_yticks(y, labels, fontsize=10)
+            ax.text(vi + 0.3, yi, "%.1f%%" % vi, va="center", fontsize=fs(8.5), color="#1f1f1e")
+    ax.set_yticks(y, labels, fontsize=fs(10))
     ax.get_yticklabels()[0].set_fontweight("bold")
     ax.set_xlabel("uncertainty on the selected rate [%]")
     ax.set_xlim(0, max(vs.max(), vb.max()) * 1.15)
     ax.grid(axis="y", visible=False)
-    ax.legend(frameon=False, fontsize=10, loc="lower right")
+    ax.legend(frameon=False, fontsize=fs(10), loc="lower right")
     ax.set_title("Cross-section (GENIE) uncertainties after the full selection, largest %d knobs" % len(T),
-                 loc="left", fontsize=11)
+                 loc="left", fontsize=fs(11))
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "final_xsec_breakdown.png"), dpi=150)
+    fig.savefig(os.path.join(out, "final_xsec_breakdown.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
     T.assign(signal=100 * T.signal, background=100 * T.background).to_csv(
         os.path.join(out, "final_xsec_breakdown.csv"), float_format="%.3g")

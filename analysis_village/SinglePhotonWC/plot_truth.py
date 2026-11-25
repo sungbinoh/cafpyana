@@ -23,6 +23,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts  # noqa: E402
 from analysis_village.SinglePhotonWC import dfio  # noqa: E402
+from analysis_village.SinglePhotonWC.plot_selection import fs  # noqa: E402
 
 INK2 = "#52514e"
 plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dune.mplstyle"))
@@ -62,17 +63,18 @@ def pi0_reason(d):
 
 
 def page_rates(pdf, m, pot):
-    fig, axs = plt.subplots(1, 2, figsize=(22, 7), gridspec_kw=dict(width_ratios=[1.4, 1]))
+    fig, axs = plt.subplots(1, 2, figsize=(26, 8), gridspec_kw=dict(width_ratios=[1.3, 1]))
     ax = axs[0]
     rate = m.cat.value_counts().reindex(cuts.CATEGORY_LABELS.keys()).fillna(0).drop(9) / pot * 1e20
     y = np.arange(len(rate))
     ax.barh(y, rate.values, height=0.65,
             color=[SIG_COLOR if c in cuts.SIGNAL_CATEGORIES else BKG_COLOR for c in rate.index])
     for yi, v in zip(y, rate.values):
-        ax.text(v, yi, "  %.3g" % v, va="center", color=INK2, fontsize=12)
+        ax.text(v, yi, "  %.3g" % v, va="center", color=INK2, fontsize=fs(12))
     ax.set_yticks(y, [cuts.CATEGORY_LABELS[c] for c in rate.index])
     ax.invert_yaxis()
     ax.set_xscale("log")
+    ax.set_xlim(right=rate.max() * 30)   # room for the value labels
     ax.set_xlabel("true neutrinos per 1e20 POT (log)")
     ax.set_title("All true neutrinos by category (blue: signal)", loc="left")
     ax.grid(axis="y", visible=False)
@@ -82,15 +84,15 @@ def page_rates(pdf, m, pot):
     v = pi0_reason(sp).value_counts(normalize=True).reindex(PI0_REASONS).fillna(0)
     ax.barh(np.arange(len(v)), v.values, color=SIG_COLOR, height=0.6)
     for yi, w in enumerate(v.values):
-        ax.text(w + 0.01, yi, "%.0f%%" % (100 * w), va="center", color=INK2)
+        ax.text(w + 0.01, yi, "%.0f%%" % (100 * w), va="center", color=INK2, fontsize=fs(12))
     ax.set_yticks(np.arange(len(v)), v.index)
     ax.invert_yaxis()
     ax.set_xlim(0, 1)
     ax.set_xlabel("fraction of pi0 signal (%d)" % len(sp))
-    ax.set_title("pi0 signal: why only one shower", loc="left")
+    ax.set_title("NC π⁰ signal: why only one shower", loc="left")
     ax.grid(False)
     fig.tight_layout()
-    pdf.savefig(fig)
+    pdf.savefig(fig, bbox_inches="tight")
     return fig
 
 
@@ -108,7 +110,7 @@ def page_kinematics(pdf, G):
     axs[1, 1].set_title("Proton multiplicity", loc="left")
     hist(axs[1, 2], G, "true_nshower", np.arange(0, 6) - 0.5, "reconstructable showers", discrete=True)
     axs[1, 2].set_title("Shower multiplicity", loc="left")
-    axs[0, 0].legend(fontsize=13)
+    axs[0, 0].legend(fontsize=fs(13))
     fig.tight_layout()
     pdf.savefig(fig)
     return fig
@@ -120,7 +122,7 @@ def page_extra(pdf, m):
     hist(axs[0], {k: G[k] for k in ["bkg: >=2 showers"]}, "true_shw2_E",
          np.linspace(0, 400, 41), "sub-leading shower E [MeV]", scale=1000.)
     axs[0].set_title("Sub-leading shower (signal: none)", loc="left")
-    axs[0].legend(fontsize=13)
+    axs[0].legend(fontsize=fs(13))
     cc1 = m[(m.true_iscc == 1) & (m.true_nshower == 1) & (m.true_ne == 0) & (m.cat != 8)]
     axs[1].hist((cc1.true_mu_KE * 1000).clip(0, 999), bins=np.linspace(0, 1000, 41), histtype="step", lw=2,
                 color=INK2)
@@ -170,7 +172,7 @@ def main():
     with PdfPages(out) as pdf:
         figs = [page_rates(pdf, m, pot), page_kinematics(pdf, groups(inav)), page_extra(pdf, inav)]
         for i, fig in enumerate(figs):
-            fig.savefig(os.path.join(args.outdir, "sp_truth_%02d.png" % i), dpi=130)
+            fig.savefig(os.path.join(args.outdir, "sp_truth_%02d.png" % i), dpi=130, bbox_inches="tight")
             plt.close(fig)
     print("Wrote %s (%d pages)" % (out, len(figs)))
 

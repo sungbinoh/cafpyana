@@ -49,7 +49,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, dfio  # noqa: E402
 from analysis_village.SinglePhotonWC.cutflow import add_numu_score, load as load_mc, numu_keys  # noqa: E402
-from analysis_village.SinglePhotonWC.plot_selection import GROUPS  # noqa: E402
+from analysis_village.SinglePhotonWC.plot_selection import GROUPS, fs  # noqa: E402
 
 plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dune.mplstyle"))
 
@@ -207,7 +207,7 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     c = 0.5 * (bins[1:] + bins[:-1]); w_bin = np.diff(bins) / 2
     if blind:
         note = "   BLINDED: on-beam data not shown"
-        r.text(0.5, 0.5, "blinded", transform=r.transAxes, ha="center", va="center", fontsize=12, color="#b00020")
+        r.text(0.5, 0.5, "blinded", transform=r.transAxes, ha="center", va="center", fontsize=fs(12), color="#b00020")
     else:
         n_out += int(((x_on < bins[0]) | (x_on >= bins[-1])).sum())
         a.errorbar(c, n_on, yerr=np.sqrt(n_on), xerr=w_bin, fmt="o", color="k", ms=5, label="On-beam data (%d)" % n_on.sum())
@@ -222,8 +222,8 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     a.set_ylabel("area-normalised" if area_norm and blind else
                  "candidates / bin" if area_norm else "candidates / bin")
     a.set_ylim(bottom=0)
-    a.legend(fontsize=10, loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)
-    a.set_title("%s%s%s" % (title, (", prediction area-normalised to data" if not blind else ", area-normalised") if area_norm else "", note), loc="left", fontsize=12,
+    a.legend(fontsize=fs(10), loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)
+    a.set_title("%s%s%s" % (title, (", prediction area-normalised to data" if not blind else ", area-normalised") if area_norm else "", note), loc="left", fontsize=fs(12),
                 color="#b00020" if blind else "k")
     fig.savefig(os.path.join(out, "%s_%s%s.png" % (stage, name, "_areanorm" if area_norm else "")), dpi=120, bbox_inches="tight")
     plt.close(fig)
