@@ -89,16 +89,19 @@ ENERGY_BINS = np.arange(0, cuts.SHOWER_E_MAX + 1, 100)   # shw_sp_energy after t
 UNC_BINS = np.r_[np.arange(0, 601, 100), 800, cuts.SHOWER_E_MAX]   # coarser where the sample is thin
 
 
-def stack(ax, q, var, bins, sc, syst=None):
-    """Stack by GROUPS; hatched band: MC statistics, in quadrature with the
-    fractional systematic per bin syst if given."""
+def stack(ax, q, var, bins, sc, syst=None, groups=None, rates=True):
+    """Stack by GROUPS (or groups); hatched band: MC statistics, in quadrature
+    with the fractional systematic per bin syst if given. rates: the rate per
+    1e20 POT in each legend label."""
+    groups = GROUPS if groups is None else groups
     x = var(q) if callable(var) else q[var]
     out = ((x < bins[0]) | (x >= bins[-1])).sum()
     if out:
         print("warning: %d candidates outside the range, not drawn" % out)
-    vals = [x[q.cat.isin(cs)] for _, cs, _ in GROUPS]
-    ax.hist(vals, bins=bins, stacked=True, color=[c for *_, c in GROUPS], weights=[np.full(len(v), sc) for v in vals],
-            label=["%s (%.0f)" % (g, len(v) * sc) for (g, *_), v in zip(GROUPS, vals)], edgecolor="white", linewidth=0.6)
+    vals = [x[q.cat.isin(cs)] for _, cs, _ in groups]
+    ax.hist(vals, bins=bins, stacked=True, color=[c for *_, c in groups], weights=[np.full(len(v), sc) for v in vals],
+            label=[("%s (%.0f)" % (g, len(v) * sc)) if rates else g for (g, *_), v in zip(groups, vals)],
+            edgecolor="white", linewidth=0.6)
     n, _ = np.histogram(x, bins)
     err = np.sqrt(n + (0 if syst is None else (n * np.nan_to_num(syst)) ** 2))
     lo, hi = (n - err) * sc, (n + err) * sc
@@ -107,17 +110,27 @@ def stack(ax, q, var, bins, sc, syst=None):
     ax.grid(axis="y", alpha=0.25, lw=0.5)
 
 
+ENERGY_GROUPS = [   # the composition plot's groups, for the final energy distribution
+    ("signal", cuts.SIGNAL_CATEGORIES, "#2a78d6"),
+    ("≥2 reconstructable γ", [4], "#eb6834"),
+    ("escaping γ", [13], "#5c3317"),
+    ("primary μ (CC νμ)", [6], "#eda100"),
+    ("CC νe", [7], "#1baf7a"),
+    ("outside FV", [8, 11, 12], "#e87ba4"),
+    ("other", [5, 9], "#a3a29d"),   # no reconstructable photon, cosmic / unmatched
+]
+
+
 def plot_energy(w, chain, sc, out, syst=None):
     sel = w[cuts.passes(w, chain)]
-    s = cuts.is_signal_cat(sel.cat)
-    fig, ax = plt.subplots(figsize=(9, 5.6))
-    stack(ax, sel, "shw_sp_energy", ENERGY_BINS, sc, syst)
-    ax.set_xlabel("reco energy of the counted shower, shw_sp_energy [MeV]")
+    fig, ax = plt.subplots(figsize=(12, 6.5))
+    stack(ax, sel, "shw_sp_energy", ENERGY_BINS, sc, syst, groups=ENERGY_GROUPS, rates=False)
+    ax.set_xlabel("reco energy of the counted shower [MeV]")
     ax.set_ylabel("candidates / 1e20 POT / 100 MeV")
-    ax.set_ylim(0, 1.8 * ax.get_ylim()[1])   # room for the legend
-    ax.set_title("After full selection: %.0f signal + %.0f background / 1e20 POT (%d MC candidates); purity %.0f%%"
-                 % (s.sum() * sc, (~s).sum() * sc, len(sel), 100 * s.mean()), fontsize=fs(10), loc="left")
-    ax.legend(frameon=False, fontsize=fs(8.5))
+    ax.set_ylim(0, 1.08 * ax.get_ylim()[1])
+    ax.set_title("After the full selection", fontsize=fs(13), loc="left")
+    h, l = ax.get_legend_handles_labels()
+    ax.legend(h[::-1], l[::-1], frameon=False, fontsize=fs(12), loc="center left", bbox_to_anchor=(1.01, 0.5))
     fig.tight_layout()
     fig.savefig(os.path.join(out, "final_shower_energy.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
