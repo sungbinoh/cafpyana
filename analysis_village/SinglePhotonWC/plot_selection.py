@@ -298,8 +298,8 @@ def plot_composition(t, pot, out):
         ax.text(101.5, yi, "%.1f%%" % r.purity, va="center", fontsize=fs(12), color=INK)
     ax.text(101.5, y[0] + 0.75, "signal", fontsize=fs(12), color=INK)
     h, l = ax.get_legend_handles_labels()
-    fig.legend(h, l, frameon=False, fontsize=fs(11), loc="lower center", ncol=2)
-    fig.tight_layout(rect=(0, 0.15, 0.93, 1))
+    fig.legend(h, l, frameon=False, fontsize=fs(14), loc="lower center", ncol=2)
+    fig.tight_layout(rect=(0, 0.19, 0.93, 1))
     fig.savefig(os.path.join(out, "selection_composition.png"), dpi=130, bbox_inches="tight")
     plt.close(fig)
     return R
