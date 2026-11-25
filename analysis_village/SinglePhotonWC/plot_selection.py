@@ -78,11 +78,11 @@ SCORES = [   # cut name in cuts.UB_SELECTION, column, label, bins, threshold, ke
 ]
 
 
-def keep_marker(ax, thr, sense, **kw):
-    """Dashed line at the threshold, with an arrow to the kept side."""
-    ax.axvline(thr, color="#222", lw=1.6, ls="--")
-    ax.text(thr, 0.95, "  keep $\\rightarrow$" if sense == ">" else "$\\leftarrow$ keep  ", transform=ax.get_xaxis_transform(),
-            ha="left" if sense == ">" else "right", va="center", fontsize=fs(9.5), **kw)
+def keep_marker(ax, thr, sense, y=0.95, size=9.5, ymax=1.0, **kw):
+    """Dashed line at the threshold (up to ymax of the axes), with an arrow to the kept side."""
+    ax.axvline(thr, color="#222", lw=1.6, ls="--", ymax=ymax)
+    ax.text(thr, y, "  keep $\\rightarrow$" if sense == ">" else "$\\leftarrow$ keep  ", transform=ax.get_xaxis_transform(),
+            ha="left" if sense == ">" else "right", va="center", fontsize=fs(size), **kw)
 
 
 ENERGY_BINS = np.arange(0, cuts.SHOWER_E_MAX + 1, 100)   # shw_sp_energy after the full selection
@@ -129,19 +129,24 @@ def plot_scores(w, chain, sc, pot, out):
     for a, (cut, var, lab, bins, thr, sense) in zip(axs, [x for x in SCORES if x[0] in chain]):
         q = w[cuts.passes(w, {k: v for k, v in chain.items() if k != cut})]
         stack(a, q, var, bins, sc)
-        keep_marker(a, thr, sense, color="#222")
+        a.set_ylim(0, 1.65 * a.get_ylim()[1])   # headroom: the text sits above the histogram
+        keep_marker(a, thr, sense, y=0.76, size=12, ymax=0.82, color="#222")
         sig, keep = cuts.is_signal_cat(q.cat), chain[cut](q)
-        a.set_title("%s  (cut %s %g)\nkeeps %.0f%% of signal, %.0f%% of background"
-                    % (lab, sense, thr, 100 * keep[sig].mean(), 100 * keep[~sig].mean()), fontsize=fs(9.5), loc="left")
+        a.set_title(lab, fontsize=fs(13), loc="left")
+        # the cut and what it keeps, in the top band, on the side away from the threshold
+        x0, x1 = a.get_xlim()
+        left = (thr - x0) / (x1 - x0) > 0.5
+        a.text(0.03 if left else 0.97, 0.95, "cut %s %g\nkeeps %.0f%% of signal, %.0f%% of bkg."
+               % (sense, thr, 100 * keep[sig].mean(), 100 * keep[~sig].mean()), transform=a.transAxes,
+               ha="left" if left else "right", va="top", fontsize=fs(12), color="#222")
         a.set_xlabel(var if isinstance(var, str) else lab)
         a.set_ylabel("candidates / 1e20 POT")
     for a in axs[len([x for x in SCORES if x[0] in chain]):]:
         a.axis("off")
     h, l = axs[0].get_legend_handles_labels()
-    fig.legend(h, [x.rsplit(" (", 1)[0] for x in l], frameon=False, fontsize=fs(10), loc="center left", bbox_to_anchor=(0.835, 0.5))
-    fig.suptitle("Score distributions with every other selection cut applied (N$-$1), %.2e POT; hatched band: MC statistics" % pot,
-                 fontsize=fs(12))
-    fig.tight_layout(rect=(0, 0, 0.83, 0.96))
+    fig.legend(h, [x.rsplit(" (", 1)[0] for x in l], frameon=False, fontsize=fs(14), loc="center left", bbox_to_anchor=(0.795, 0.5))
+    fig.suptitle("N$-$1 cuts; MC stat. unc. in the hatched band", fontsize=fs(16))
+    fig.tight_layout(rect=(0, 0, 0.79, 0.95))
     fig.savefig(os.path.join(out, "final_scores_nminus1.png"), dpi=120, bbox_inches="tight")
     plt.close(fig)
 
