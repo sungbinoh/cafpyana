@@ -236,7 +236,7 @@ LAB = {   # stage labels of the eff / purity and composition plots
     "ub_numu": "uB νμ\nBDT > %g" % cuts.UB_NUMU_MIN, "ub_other": "uB other\nBDT > %g" % cuts.UB_OTHER_MIN,
     "ub_ncpi0": "uB NC π⁰\nBDT > %g" % cuts.UB_NCPI0_MIN, "narrow_shower": "shower angle\n< %g°" % cuts.SHOWER_A68_MAX,
     "shower_e_max": "shower E\n< %d MeV" % cuts.SHOWER_E_MAX, "wc_nue": "WC νe\nscore < %g" % cuts.WC_NUE_SCORE_MAX,
-    "one_shower": "exactly 1 shower\n(none μ/π/p)", "no_second_em": "no 2nd EM\nshower > %g MeV" % cuts.SECOND_EM_MAX,
+    "one_shower": "exactly 1 shower", "no_second_em": "no 2nd EM\nshower > %g MeV" % cuts.SECOND_EM_MAX,
     "back_traced": "back-traced\n> %g cm" % cuts.BACK_DIST_MIN,
 }
 COMPOSITION = [   # label, truth categories, colour
@@ -253,28 +253,27 @@ INK = "#1f1f1e"
 
 
 def display_chain(chain):
-    """The chain for the per-stage plots: the μ/π/p-shower veto folded into
-    "exactly one shower" (cuts are ANDed: only the per-stage numbers change)."""
+    """The chain for the per-stage plots: the μ/π/p-shower veto and the
+    second-EM-shower veto folded into "exactly one shower" (cuts are ANDed:
+    only the per-stage numbers change)."""
     c = dict(chain)
-    if "one_shower" in c and "em_showers" in c:
-        one, em = c["one_shower"], c.pop("em_showers")
-        c["one_shower"] = lambda df: one(df) & em(df)
+    if "one_shower" in c:
+        parts = [c["one_shower"]] + [c.pop(k) for k in ("em_showers", "no_second_em") if k in c]
+        c["one_shower"] = lambda df: np.logical_and.reduce([f(df) for f in parts])
     return c
 
 
 def plot_eff_purity(t, pot, out):
     x = np.arange(len(t))
-    fig, axs = plt.subplots(2, 1, figsize=(16, 10), sharex=True)
-    for ax, col, ylab, top in [(axs[0], "eff", "signal efficiency [%]", 112), (axs[1], "purity", "purity [%]", 50)]:
+    fig, axs = plt.subplots(2, 1, figsize=(16, 11), sharex=True)
+    for ax, col, ylab, top in [(axs[0], "eff", "signal efficiency [%]", 120), (axs[1], "purity", "purity [%]", 50)]:
         ax.errorbar(x, t[col], t[col + "_err"].fillna(0), fmt="o-", color="#2a78d6", lw=2, ms=6, capsize=3)
         for i, (v, e) in enumerate(zip(t[col], t[col + "_err"].fillna(0))):
-            ax.annotate("%.1f" % v, (i, v + e), textcoords="offset points", xytext=(0, 5), ha="center", fontsize=fs(8), color=INK)
+            ax.annotate("%.1f" % v, (i, v + e), textcoords="offset points", xytext=(0, 6), ha="center", fontsize=fs(12), color=INK)
         ax.set_ylabel(ylab)
         ax.set_ylim(0, top)
-    axs[1].set_xticks(x, [LAB.get(n, n).replace("\n", " ") for n in t.index], fontsize=fs(8.5), rotation=35, ha="right",
+    axs[1].set_xticks(x, [LAB.get(n, n).replace("\n", " ") for n in t.index], fontsize=fs(13), rotation=35, ha="right",
                       rotation_mode="anchor")
-    axs[0].set_title("Selection efficiency and purity by stage (SBND MC, %.2g POT)\nsignal: 1 contained photon, vertex and "
-                     "conversion in the 10 cm FV; binomial MC-statistics errors" % pot, loc="left", color=INK, fontsize=fs(11))
     fig.tight_layout()
     fig.savefig(os.path.join(out, "selection_eff_purity.png"), dpi=130, bbox_inches="tight")
     plt.close(fig)
