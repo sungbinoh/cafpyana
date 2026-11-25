@@ -349,7 +349,7 @@ def frac_uncertainty(sel, wgt, pot, data_pot, bins=ENERGY_BINS):
     return U
 
 
-def plot_frac_uncertainty(w, chain, pot, out, wgt=None, data_pot=(1e20,), bins=UNC_BINS):
+def plot_frac_uncertainty(w, chain, pot, out, wgt=None, data_pot=(6e20,), bins=UNC_BINS):
     sel = w[cuts.passes(w, chain)]
     U = frac_uncertainty(sel, wgt, pot, data_pot, bins)
     fig, ax = plt.subplots(figsize=(11, 8.5))
@@ -511,7 +511,7 @@ def main():
     ap.add_argument("--uboone-bdt", required=True, help="directory of the MicroBooNE BDT XMLs")
     ap.add_argument("-o", "--outdir", default="sp_selection_plots")
     ap.add_argument("--cache", help="directory for the loaded candidates (read if present, else written)")
-    ap.add_argument("--data-pot", type=float, nargs="*", default=[1e20, 1e21],
+    ap.add_argument("--data-pot", type=float, nargs="*", default=[6e20],
                     help="exposures for the expected data statistics in final_frac_uncertainty.png")
     ap.add_argument("-j", "--nproc", type=int, help="worker processes (default: up to 8)")
     args = ap.parse_args()
