@@ -243,7 +243,7 @@ COMPOSITION = [   # label, truth categories, colour
     ("signal", cuts.SIGNAL_CATEGORIES, "#2a78d6"),
     ("≥2 reconstructable γ in the TPC", [4], "#eb6834"),
     ("primary μ (CC νμ)", [6], "#eda100"),
-    ("1γ + escaping γ (not contained)", [13], "#5c3317"),
+    ("escaping γ", [13], "#5c3317"),
     ("CC νe", [7], "#1baf7a"),
     ("outside FV", [8, 11, 12], "#e87ba4"),   # outside AV not 1γ, 1γ from outside the AV, 1γ < 10 cm in
     ("no reconstructable photon", [5], "#7f5bd5"),
@@ -299,9 +299,7 @@ def plot_composition(t, pot, out):
     ax.text(101.5, y[0] + 0.75, "signal", fontsize=fs(12), color=INK)
     h, l = ax.get_legend_handles_labels()
     fig.legend(h, l, frameon=False, fontsize=fs(11), loc="lower center", ncol=2)
-    fig.suptitle("What survives each stage: composition of the passing candidates (%.2g POT)" % pot, x=0.01, ha="left",
-                 color=INK, fontsize=fs(12))
-    fig.tight_layout(rect=(0, 0.15, 0.93, 0.97))
+    fig.tight_layout(rect=(0, 0.15, 0.93, 1))
     fig.savefig(os.path.join(out, "selection_composition.png"), dpi=130, bbox_inches="tight")
     plt.close(fig)
     return R
