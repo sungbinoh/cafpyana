@@ -161,10 +161,16 @@ def reco_in_fv(df, inset=FV_INSET):
 # production failure, such events have no candidates.
 EVENT_CUTS = {"wc_valid"}
 
+def fv_cut(df):
+    """A reconstructed vertex (has_vertex: the taggers ran; without one the
+    vertex is a (0, 0, 0) placeholder, which reco_in_fv's cathode inset also
+    removes) inside the FV."""
+    return (df.has_vertex == 1) & reco_in_fv(df)
+
+
 PRESELECTION = {
     "wc_valid": lambda df: df.wc_valid == 1,
-    "vertex": lambda df: df.has_vertex == 1,   # the taggers ran
-    "fv": reco_in_fv,
+    "fv": fv_cut,
 }
 
 

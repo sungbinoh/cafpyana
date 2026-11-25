@@ -225,13 +225,13 @@ def plot_sequential(w, chain, sc, pot, out):
                          ["background", "signal (scaled up where the panel says × k)\nerror bars: MC statistics"],
                          frameon=False, fontsize=fs(13), loc="center")
     fig.suptitle("Selection variables in cut order: each panel has every earlier cut applied (%.2e POT). "
-                 "Candidates; wc_valid and vertex are not shown." % pot, fontsize=fs(12))
+                 "Candidates; wc_valid is not shown." % pot, fontsize=fs(12))
     fig.tight_layout(rect=(0, 0, 1, 0.965))
     fig.savefig(os.path.join(out, "selection_sequential.png"), dpi=130, bbox_inches="tight")
     plt.close(fig)
 
 LAB = {   # stage labels of the eff / purity and composition plots
-    "wc_valid": "WC output\n(true ν)", "all candidates": "all WC\ncandidates", "vertex": "vertex",
+    "wc_valid": "WC output\n(true ν)", "all candidates": "all WC\ncandidates",
     "fv": "FV 10 cm\n= end of presel.", "wc_numu": "WC νμ\nscore < %g" % cuts.WC_NUMU_SCORE_MAX,
     "ub_numu": "uB νμ\nBDT > %g" % cuts.UB_NUMU_MIN, "ub_other": "uB other\nBDT > %g" % cuts.UB_OTHER_MIN,
     "ub_ncpi0": "uB NC π⁰\nBDT > %g" % cuts.UB_NCPI0_MIN, "narrow_shower": "shower angle\n< %g°" % cuts.SHOWER_A68_MAX,
