@@ -179,8 +179,8 @@ PRESELECTION = {
 # MicroBooNE numu / other / NC pi0 BDTs (ub_*, microboone_bdt.score, NaN =
 # not evaluable, which fails the cut) plus the SBND Wire-Cell numu_score and
 # nue_score (the latter replaces the MicroBooNE nue BDT: ~2x the signal at
-# the same purity). The cuts are ANDed; the order follows the MicroBooNE BDT
-# cascade, each BDT trained on events passing the previous ones.
+# the same purity). The cuts are ANDed: the order only sets the per-stage
+# plots (the two Wire-Cell scores first, then the MicroBooNE BDT cascade).
 
 # Score thresholds per tuning. Tuned on the Nov18 sample (new vertexing),
 # both file halves: eff x purity of the worse half, NC pi0 purity-first.
@@ -247,10 +247,10 @@ def ub_selection(th=SCORE_CUTS, ncpi0="shape", numu="numu_score"):
            "bdt": {"ub_ncpi0": lambda df: df.ub_ncpi0 > th["ub_ncpi0"]}}[ncpi0]
     return {
         "wc_numu": lambda df: df[numu] < th["wc_numu"],
+        "wc_nue": lambda df: df.nue_score < th["wc_nue"],
         "ub_numu": lambda df: df.ub_numu > th["ub_numu"],
         "ub_other": lambda df: df.ub_other > th["ub_other"],
         **pi0,
-        "wc_nue": lambda df: df.nue_score < th["wc_nue"],
         # one EM shower > 20 MeV at the vertex passing the SP tagger's first check
         "one_shower": lambda df: df.shw_sp_n_20br1_showers == 1,
         # no shower labelled mu/pi/p: a second photon often gets a mu/pi start
