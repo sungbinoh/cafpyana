@@ -180,7 +180,7 @@ def _gate_delta_per_run(fname):
 
 
 def per_run_exposure(fname, detector):
-    """Per good run: POT (TOR875 of beam-quality spills), the spill time span / POT-weighted mean time,
+    """Per good run: POT (TOR875 * w_effpot, dq.pot_tor, of beam-quality spills), the spill time span / POT-weighted mean time,
     and the on-beam gates of dataquality.data_norm (SBND: BQ spills; ICARUS: gate_delta x BQ spill fraction
     x gate-loss correction, the BQ fraction taken per run)."""
     rows = []
@@ -189,7 +189,7 @@ def per_run_exposure(fname, detector):
         b = b[dq.data_quality_cut(b.run, detector)]
         bq = b.bq.to_numpy()
         t = b.spill_time_sec.astype(float) + 1e-9*b.spill_time_nsec.astype(float)
-        tor = b.TOR875.astype(float).where(b.bq, 0.)
+        tor = dq.pot_tor(b).where(b.bq, 0.)
         rows.append(pd.DataFrame({"run": b.run.to_numpy(), "pot": tor.to_numpy(), "tpot": (t*tor).to_numpy(),
                                   "t": np.where(bq, t.to_numpy(), np.nan), "nspill": 1, "nspill_bq": bq.astype(int)}))
     r = pd.concat(rows).groupby("run").agg(pot=("pot", "sum"), tpot=("tpot", "sum"),
