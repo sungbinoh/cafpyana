@@ -13,9 +13,13 @@ definition is no longer applied, 2026-10-20.)
 The FOM is the CORRECTED one (FOM_best) from the beam-quality ROOT files in data/
 (FOM_FILES, written by bnb_fom_caf.py), joined to each bnb spill on the
 exact (spill_time_sec, spill_time_nsec) stamp as in match_fom.py. Spills those
-files do not cover keep the production FOM. See correct_fom().
+files do not cover keep the production FOM. See correct_fom(). For run sets with
+multiwire friend files (MW_FILES, FixedFOM_WithMultiwire v3, 2026-11-25) the FOM
+is FOM_mw_or_best instead (multiwire FOM where a line could be fitted, else
+FOM_best), and each spill carries the effective-POT weight w_effpot.
 
-POT is counted as the sum of TOR875 over surviving spills (spills with a
+POT is counted as the sum of TOR875 * w_effpot (pot_tor; w_effpot = 1 for run
+sets without MW_FILES, i.e. ICARUS Run 2) over surviving spills (spills with a
 non-finite or non-positive TOR875 -- IFBeam query failures -- never count).
 TOR875 is the correct POT counter for both detectors. NB the POT quoted in
 data/good_beam_lists.md is the beam-quality files' `tor_used` (TOR860 for
@@ -149,6 +153,11 @@ def parse_run_lists(fname=RUN_LIST_FILE):
 # corrected FOM (NaN) fails it. (With the *_fx files Run 2 runs 9941-9945, which
 # had no multiwire fits at all in the 2026-10-02 file, have a FOM again.)
 FOM_DETECTORS = {"SBND", "ICARUS Run2", "ICARUS Run4"}
+# Lower edge of the FOM cut (FOM_MIN < FOM <= 1). 0.98 is the analysis value; a
+# different value (GUMPLE_FOM_MIN env, so loader workers see it, or set
+# dq.FOM_MIN) enters loaddf's data cache key, so it never reuses 0.98 entries.
+FOM_MIN_DEFAULT = 0.98
+FOM_MIN = float(os.environ.get("GUMPLE_FOM_MIN", FOM_MIN_DEFAULT))
 
 # Beam-quality ROOT files carrying the corrected FOM (FOM_best), per run set
 # (the *_fx files of the 2026-10 recalculation behind data/good_beam_lists.md,
@@ -164,6 +173,31 @@ FOM_FILES = {
     "ICARUS Run2": [os.path.join(_DATA_DIR, "icarus_run2_full_fixed_fx_hptg.root")],
     "ICARUS Run4": [os.path.join(_DATA_DIR, "icarus_run4_full_fixed_fx.root")],
 }
+
+# Multiwire friend files (J. Zennamo, FixedFOM_WithMultiwire v3, 2026-11-25; see
+# data/FixedFOM_WithMultiwire_README.txt), one per FOM_FILES entry, same spills in
+# the same row order. They provide FOM_mw_or_best (the FOM the cut uses) and
+# w_effpot (the effective-POT weight: interaction yield relative to a centred beam,
+# which the flux MC assumes; it multiplies TOR875 in the POT). There is NO ICARUS
+# Run 2 file: Run 2 keeps FOM_best and weight 1.
+MW_FILES = {
+    "SBND": [os.path.join(_DATA_DIR, f) for f in
+             ("sbnd_run1_dev_mwfom_tree.root", "sbnd_run1_part1_mwfom_tree.root", "sbnd_run1_part2_mwfom_tree.root")],
+    "ICARUS Run4": [os.path.join(_DATA_DIR, "icarus_run4_full_mwfom_tree.root")],
+}
+MW_COLS = ["FOM_mw_or_best", "w_effpot"]
+
+def mw_files(detector):
+    """MW_FILES[detector] if every file exists, else None (a missing file is reported)."""
+    paths = MW_FILES.get(detector)
+    if not paths:
+        return None
+    missing = [p for p in paths if not os.path.exists(p)]
+    if missing:
+        print("dataquality: multiwire FOM files missing for %s (%s); using FOM_best, w_effpot = 1"
+              % (detector, missing))
+        return None
+    return paths
 
 # On-beam productions that carry no spill information (empty bnb tables, NaN
 # evt spill_* columns, hdr POT 0), keyed by .df basename: the beam-quality ROOT
@@ -197,6 +231,7 @@ with open(RUN_LIST_FILE, "rb") as _f:
         sorted(FOM_DETECTORS),
         "no LM875 cut",
         sorted((d, [_fsig(p) for p in ps]) for d, ps in FOM_FILES.items()),
+        sorted((d, [_fsig(p) for p in ps]) for d, ps in MW_FILES.items()),
         sorted((k, _fsig(p)) for k, p in EXTERNAL_BEAM.items()))).encode()).hexdigest()[:12]
 
 # ============================================================
@@ -219,9 +254,15 @@ def beam_quality_cut(df, detector, prefix="spill_"):
     intensity = (v("TOR860") > 1e11) & (v("TOR875") > 1e11)
     horn = (v("THCURR") >= 173) & (v("THCURR") <= 175)
     if detector in FOM_DETECTORS:
-        fom = (v("FOM") > 0.98) & (v("FOM") <= 1)
+        fom = (v("FOM") > FOM_MIN) & (v("FOM") <= 1)
         return intensity & horn & fom
     return intensity & horn
+
+def pot_tor(bnb):
+    """POT of each spill: TOR875 * w_effpot (the multiwire effective-POT weight;
+    1 where there is none). Only meaningful where valid_tor()."""
+    tor = bnb.TOR875.astype(float)
+    return tor * bnb.w_effpot.astype(float) if "w_effpot" in bnb.columns else tor
 
 def valid_tor(bnb):
     """Spills whose TOR875 can be counted towards POT. TOR875 is the correct
@@ -242,11 +283,19 @@ def fom_lookup(detector):
         print("dataquality: no corrected FOM for %s (missing %s); keeping the production FOM"
               % (detector, missing or "FOM_FILES entry"))
         return None
-    stamp, values, _ = mf.load_lookup(paths, "bnbinfo", "FOM_best", ["TOR875"])
+    mw = mw_files(detector)
+    if mw is None:
+        stamp, values, _ = mf.load_lookup(paths, "bnbinfo", "FOM_best", ["TOR875"])
+    else:
+        stamp, values, _ = mf.load_lookup(paths, "bnbinfo", "FOM_mw_or_best", ["TOR875", "FOM_best"],
+                                          friends=mw, friend_cols=MW_COLS)
     return stamp, values
 
 def correct_fom(bnb, detector, log=print):
-    """Overwrite bnb.FOM with the corrected FOM (FOM_best) of each matched spill.
+    """Overwrite bnb.FOM with the corrected FOM of each matched spill: FOM_mw_or_best
+    for run sets with MW_FILES, else FOM_best. Also sets bnb.w_effpot (the
+    effective-POT weight; 1 for unmatched spills, run sets without MW_FILES and
+    the rare NaN weight).
 
     Joined on the exact (spill_time_sec, spill_time_nsec) stamp, as in
     match_fom.py. Unmatched spills keep the production FOM; a matched spill with
@@ -258,6 +307,7 @@ def correct_fom(bnb, detector, log=print):
     ~84% on ICARUS Run 4 unblind, where the 10% file gave 99.999%), so its
     agreement is reported for information only.
     """
+    bnb["w_effpot"] = 1.
     lut = fom_lookup(detector)
     if lut is None or len(bnb) == 0:
         return np.zeros(len(bnb), dtype=bool)
@@ -285,7 +335,23 @@ def correct_fom(bnb, detector, log=print):
             msg += "  <-- join or file mismatch"
         log(msg)
         fom = bnb.FOM.to_numpy(dtype=np.float64).copy()
-        fom[m] = values["FOM_best"][idx[m]]
+        if "FOM_mw_or_best" in values:
+            new = values["FOM_mw_or_best"][idx[m]].astype(np.float64)
+            best = values["FOM_best"][idx[m]].astype(np.float64)
+            w = values["w_effpot"][idx[m]].astype(np.float64)
+            bad = ~np.isfinite(w) | (w <= 0)
+            ww = np.ones(len(bnb))
+            ww[m] = np.where(bad, 1., w)
+            bnb["w_effpot"] = ww
+            cut = lambda f: (f > FOM_MIN) & (f <= 1)
+            log("multiwire FOM: FOM differs from FOM_best for %.2f%% of matched spills, FOM-cut decision "
+                "changed for %.3f%% (pass %d -> %d); w_effpot mean %.5f (TOR875-weighted %.5f), %d non-finite -> 1"
+                % (100*np.mean(~np.isclose(new, best, atol=1e-9, equal_nan=True)),
+                   100*np.mean(cut(new) != cut(best)), cut(best).sum(), cut(new).sum(),
+                   np.mean(ww[m]), np.nansum(ww[m]*np.nan_to_num(tor)) / np.nansum(np.nan_to_num(tor)), bad.sum()))
+            fom[m] = new
+        else:
+            fom[m] = values["FOM_best"][idx[m]]
         bnb["FOM"] = fom
     else:
         log("corrected FOM: matched 0/%d spills; keeping the production FOM" % len(bnb))
@@ -318,6 +384,15 @@ def _keys(fname, prefix):
 
 _BEAM_COLS = ["TOR860", "TOR875", "THCURR", "FOM_best", "run", "subrun", "spill_time_sec", "spill_time_nsec"]
 
+def _external_mw(path):
+    """The multiwire friend of an EXTERNAL_BEAM file (the MW_FILES entry parallel
+    to it in FOM_FILES), or None."""
+    for det, ps in FOM_FILES.items():
+        if path in ps:
+            mw = mw_files(det)
+            return mw[ps.index(path)] if mw else None
+    return None
+
 @functools.lru_cache(maxsize=None)
 def _external_spills(path):
     """Every spill of an EXTERNAL_BEAM file (its bnbinfo tree), FOM = FOM_best.
@@ -330,11 +405,24 @@ def _external_spills(path):
     t = uproot.open(path)["bnbinfo"]
     a = t.arrays(_BEAM_COLS, library="np")
     stamp = mf.ns_stamp(a["spill_time_sec"], a["spill_time_nsec"])
+    fom_col = "FOM_best"
+    mw = _external_mw(path)
+    if mw is not None:
+        ft = uproot.open(mw)["bnbinfo"]
+        fa = mf.read_np(ft, ["t"] + MW_COLS)
+        assert np.array_equal(fa["t"].astype(np.int64), stamp), "%s is not a friend of %s" % (mw, path)
+        a["FOM_best"] = fa["FOM_mw_or_best"]  # the FOM the cut uses
+        w = fa["w_effpot"].astype(np.float64)
+        a["w_effpot"] = np.where(np.isfinite(w) & (w > 0), w, 1.)
+        print("dataquality: %s: multiwire FOM and w_effpot from %s (stamps verified)"
+              % (os.path.basename(path), os.path.basename(mw)))
+    else:
+        a["w_effpot"] = np.ones(len(stamp))
     order = np.lexsort((~np.isfinite(a["FOM_best"]), stamp))
     srt = stamp[order]
     keep = order[np.concatenate(([True], srt[1:] != srt[:-1]))]
     keep.sort()
-    bnb = pd.DataFrame({k: a[k][keep] for k in _BEAM_COLS}).rename(columns={"FOM_best": "FOM"})
+    bnb = pd.DataFrame({k: a[k][keep] for k in _BEAM_COLS + ["w_effpot"]}).rename(columns={"FOM_best": "FOM"})
     bnb["run"] = bnb.run.astype(int)
     bnb["subrun"] = bnb.subrun.astype(int)
     print("dataquality: %s: %d spills (%d duplicate records dropped)"
@@ -348,8 +436,21 @@ def _external_event_spills(path):
     spill time and FOM_best (good_beam_lists.md); those are kept once."""
     import uproot
     t = uproot.open(path)["spill"]
-    cols = ["TOR860", "TOR875", "THCURR", "FOM_best", "run", "subrun", "evt"]
+    cols = ["TOR860", "TOR875", "THCURR", "FOM_best", "run", "subrun", "evt", "spill_time_sec", "spill_time_nsec"]
     ev = pd.DataFrame(t.arrays(cols, library="np")).rename(columns={"FOM_best": "FOM"})
+    if _external_mw(path) is not None:
+        # multiwire FOM of each event's spill, joined on the exact spill stamp
+        sp = _external_spills(path)
+        lut = mf.ns_stamp(sp.spill_time_sec, sp.spill_time_nsec)
+        order = np.argsort(lut)
+        idx = mf.match(mf.ns_stamp(ev.spill_time_sec, ev.spill_time_nsec), lut[order], 0)
+        m = idx >= 0
+        fom = ev.FOM.to_numpy(dtype=np.float64).copy()  # unmatched: FOM_best, as FOM_mw_or_best falls back
+        fom[m] = sp.FOM.to_numpy()[order][idx[m]]
+        print("dataquality: %s spill tree: %d/%d events matched to a bnbinfo spill for the multiwire FOM"
+              " (unmatched keep FOM_best)" % (os.path.basename(path), m.sum(), len(ev)))
+        ev["FOM"] = fom
+    ev = ev.drop(columns=["spill_time_sec", "spill_time_nsec"])
     for c in ("run", "subrun", "evt"):
         ev[c] = ev[c].astype(np.int64)
     n = len(ev)
@@ -413,26 +514,26 @@ def spill_table(fname, idf, detector):
     return bnb
 
 def split_onbeam_pot(fname, idf, detector, beam_quality=True, data_quality=True):
-    """POT of one on-beam split after the requested cuts (sum of TOR875)."""
+    """POT of one on-beam split after the requested cuts (sum of TOR875 * w_effpot, pot_tor)."""
     bnb = spill_table(fname, idf, detector)
     m = bnb.valid.copy()
     if beam_quality:
         m &= bnb.bq
     if data_quality:
         m &= data_quality_cut(bnb.run, detector)
-    return float(bnb.TOR875[m].astype(float).sum())
+    return float(pot_tor(bnb)[m].sum())
 
 def per_run_spills(fname, detector):
     """Per-run spill counts and POT over all splits of ONE on-beam file.
 
-    Columns: nspill (all), nspill_valid, nspill_bq, pot (valid TOR875), pot_bq,
+    Columns: nspill (all), nspill_valid, nspill_bq, pot (valid TOR875 * w_effpot), pot_bq,
     good (on the good-run list). NB different on-beam samples of a run set (e.g.
     SBND FullOnBeam and FixedDev) overlap, so never sum these across samples.
     """
     rows = []
     for k in _keys(fname, "bnb"):
         b = spill_table(fname, int(k.split("_")[-1]), detector)
-        tor = b.TOR875.astype(float)
+        tor = pot_tor(b)
         rows.append(pd.DataFrame({
             "run": b.run, "nspill": 1, "nspill_valid": b.valid.astype(int), "nspill_bq": b.bq.astype(int),
             "pot": tor.where(b.valid, 0.), "pot_bq": tor.where(b.bq, 0.)}))
@@ -474,7 +575,7 @@ def data_norm(detector, onbeam, offbeam_files, log=print, beam_quality=True, dat
 
     The same normalization mcdata_comparison_gumple.compute_norm always did, with
     the cuts folded in:
-      * POT = sum TOR875 over spills passing beam quality in good runs.
+      * POT = sum TOR875 * w_effpot (pot_tor) over spills passing beam quality in good runs.
       * SBND gates ON = number of such spills.
       * ICARUS gates ON = sum trig.gate_delta over good-run events, times the
         fraction of (good-run) spills passing beam quality -- gate_delta counts

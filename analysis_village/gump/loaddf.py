@@ -199,7 +199,9 @@ g4_syst = [
 # the CV is scaled per system, w -> 1 + G4_UNC_SCALE*(w - 1) (clipped at 0), before
 # building g4_univ (G4Systematic) and the multisim_* columns (PROfit). Enters the MC
 # cache key.
-G4_UNC_SCALE = 2.0
+# GUMPLE_G4_UNC_SCALE in the environment overrides it (e.g. nminus1_gumple.py
+# --g4-scale; read at import so spawned loader workers see it).
+G4_UNC_SCALE = float(os.environ.get("GUMPLE_G4_UNC_SCALE", 2.0))
 
 def _scale_g4(w):
     """Scale the universe weight(s) w (Series or DataFrame) by G4_UNC_SCALE about 1."""
@@ -230,6 +232,15 @@ truthvars = {
   "true_delphi_psum50": ("del_phi_psum50", ""),
   "true_delalpha_psum50": ("del_alpha_psum50", ""),
 }
+
+# Opt-in (environment, so spawned loader workers see it): also load the MAPLE
+# truth-class failure flags -- any vetoed primary (visible pi+-, pi0 photon or
+# photon) and any truth-uncontained charged primary. Adds a cache-key entry only
+# when on, so default cache entries are unchanged. Used by trkscore_eff_gumple.py.
+EXTRA_TRUTH = os.environ.get("GUMPLE_EXTRA_TRUTH") == "1"
+if EXTRA_TRUTH:
+    truthvars["true_veto"] = ("veto_particles", "")
+    truthvars["true_uncont"] = ("uncontained_truth", "")
 
 
 # ---------------------------------------------------------------------------
@@ -662,7 +673,7 @@ SPLIT_REGIONS = {
 # plots-gumple-2026-10-20-rewgted25/tracksplit/tracksplit_summary.csv), as used by
 # the signal-box track-split systematic. Updated 2026-10-24 from the 8-01 reCAF
 # values (Z=0 0.0960, East 0.0447, West 0.0398).
-SPLIT_FRAC = {"Z=0": 0.1002, "East Cathode": 0.0292, "West Cathode": 0.0146}  # sync_calibrations.py 2026-10-25 from plots-gumple-2026-10-24-full
+SPLIT_FRAC = {"Z=0": 0.118, "East Cathode": 0.0267, "West Cathode": 0.0147}  # sync_calibrations.py 2026-11-03 from plots-gumple-2026-11-03-rewgted26
 
 # Run periods each plane applies to. The east cathode lies outside the Run 2 muon
 # fiducial volume (the East-East TPC was off in Run 2), so it has Run 4 crossers
@@ -781,8 +792,8 @@ SBND_MC_POT_SCALE = 0.97
 #   all-trigger 0.647 / 0.574 / 0.369, Contained 0.618 / 0.477 / 0.293.
 # NB: keep in sync with tab:trigger-systematic in the technote (see
 # technote/figure_manifest.tsv). The scale enters the MC cache key.
-MC_PE_SCALE = {"SBND": 0.647, "ICARUS Run2": 0.574, "ICARUS Run4": 0.369}
-MC_PE_SCALE_UNC = {"SBND": 0.029, "ICARUS Run2": 0.097, "ICARUS Run4": 0.076}
+MC_PE_SCALE = {"SBND": 0.647, "ICARUS Run2": 0.574, "ICARUS Run4": 0.356}  # sync_calibrations.py 2026-10-26 from plots-gumple-2026-10-26-icarus-dupfix
+MC_PE_SCALE_UNC = {"SBND": 0.029, "ICARUS Run2": 0.097, "ICARUS Run4": 0.074}  # sync_calibrations.py 2026-10-26 from plots-gumple-2026-10-26-icarus-dupfix
 # Run number (the Run column) -> detector key of the two dicts above
 RUN_DETECTOR = {1: "SBND", 2: "ICARUS Run2", 4: "ICARUS Run4"}
 
@@ -883,9 +894,15 @@ def load_one(fname, idf,
         data_cut_key = dict(beam_quality=beam_quality, data_quality=data_quality,
                             run_list=dq.RUN_LIST_HASH) if _is_data else dict(mc_pe_scale=MC_PE_SCALE[detector], g4_unc_scale=G4_UNC_SCALE,
                                                                               dedup_truth=dedup_truth)
+        # non-default FOM cut edge (dq.FOM_MIN); keyed only when changed so the
+        # default cache entries are unchanged
+        if _is_data and dq.FOM_MIN != dq.FOM_MIN_DEFAULT:
+            data_cut_key["fom_min"] = dq.FOM_MIN
         # the cached off-beam POT depends on the gates/POT constant (on-beam unchanged)
         if offbeampot:
             data_cut_key["offbeam_gates_per_5e12pot"] = OFFBEAM_GATES_PER_5e12POT[detector]
+        if EXTRA_TRUTH and load_truth and not _is_data:
+            data_cut_key["extra_truth"] = 1
         # SBND slice-vertex APA-gap exclusion (gmpl.slcfv_cut, 2026-11-13): the
         # preselection body changed without its qualname, so key on it explicitly
         if detector == "SBND":

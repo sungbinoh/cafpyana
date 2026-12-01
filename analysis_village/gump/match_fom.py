@@ -99,19 +99,41 @@ def ns_stamp(sec, nsec):
 
 
 # ---------------------------------------------------------------- ROOT side
-def load_lookup(paths, tree, fom_col, extra_cols):
+def read_np(obj, cols):
+    """{col: numpy array} from a TTree or an RNTuple (the *_mwfom.root friends are
+    RNTuples, whose uproot arrays() takes no library= argument)."""
+    try:
+        return obj.arrays(cols, library="np")
+    except TypeError:
+        import awkward as ak
+        arr = obj.arrays(cols)
+        return {c: ak.to_numpy(arr[c]) for c in cols}
+
+
+def load_lookup(paths, tree, fom_col, extra_cols, friends=None, friend_cols=()):
     """Spill lookup from the beam-quality ROOT files.
-    Returns (sorted unique int64 stamp, {column: array aligned with it}, meta)."""
+    Returns (sorted unique int64 stamp, {column: array aligned with it}, meta).
+
+    friends, if given, is a list of ROOT files parallel to `paths` whose `tree`
+    holds the same spills in the same row order (e.g. the FixedFOM_WithMultiwire
+    *_mwfom.root friends of the *_fixed_fx.root files); `friend_cols` are read
+    from them and added row by row. The friendship is checked on the friend's
+    `t` (= spill_time_sec*1e9 + spill_time_nsec) before duplicates are collapsed.
+    `fom_col` may be a friend column."""
     try:
         import uproot
     except ImportError:
         die("uproot is required to read the ROOT files (pip install uproot)")
 
+    friend_cols = [c for c in friend_cols if c]
+    if friends is not None and len(friends) != len(paths):
+        die(f"{len(friends)} friend files for {len(paths)} files")
     want = list(dict.fromkeys(
-        ["run", "subrun", "spill_time_sec", "spill_time_nsec", "FOM", fom_col]
-        + [c for c in extra_cols if c]))
+        ["run", "subrun", "spill_time_sec", "spill_time_nsec", "FOM"]
+        + ([] if fom_col in friend_cols else [fom_col])
+        + [c for c in extra_cols if c and c not in friend_cols]))
     chunks, meta = [], {"n_raw": 0}
-    for p in paths:
+    for i, p in enumerate(paths):
         f = uproot.open(p)
         trees = [k.split(";")[0] for k in f.keys()]
         if tree not in trees:
@@ -120,11 +142,22 @@ def load_lookup(paths, tree, fom_col, extra_cols):
         missing = [c for c in want if c not in set(t.keys())]
         if missing:
             die(f"{p}: tree '{tree}' lacks {missing}")
-        chunks.append(t.arrays(want, library="np"))
+        a = t.arrays(want, library="np")
         meta["n_raw"] += t.num_entries
         print(f"  {t.num_entries:>10,} spills  {os.path.basename(p)}:{tree}")
+        if friends is not None:
+            ft = uproot.open(friends[i])[tree]
+            if ft.num_entries != t.num_entries:
+                die(f"{friends[i]}: {ft.num_entries} rows, {p} has {t.num_entries}")
+            fa = read_np(ft, list(dict.fromkeys(["t"] + friend_cols)))
+            if not np.array_equal(fa["t"].astype(np.int64), ns_stamp(a["spill_time_sec"], a["spill_time_nsec"])):
+                die(f"{friends[i]}: spill stamps differ row by row from {p}; not a friend")
+            for c in friend_cols:
+                a[c] = fa[c]
+            print(f"  {ft.num_entries:>10,} spills  {os.path.basename(friends[i])}:{tree} (friend, stamps verified)")
+        chunks.append(a)
 
-    cat = {k: np.concatenate([c[k] for c in chunks]) for k in want}
+    cat = {k: np.concatenate([c[k] for c in chunks]) for k in chunks[0]}
     stamp = ns_stamp(cat["spill_time_sec"], cat["spill_time_nsec"])
     # duplicate stamps: prefer a finite corrected FOM, then first seen
     order = np.lexsort((~np.isfinite(cat[fom_col]), stamp))
