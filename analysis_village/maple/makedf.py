@@ -100,7 +100,7 @@ CLS_1MU1P, CLS_1MUNP, CLS_OTHER, CLS_COSMIC, CLS_INVALID = 0, 1, 2, 3, 4
 # All chi2 variation suffixes stored in the evt df (when do_calo_syst=True),
 # plus the CAFANA-compat chi2 stored under the same scheme.
 SCALE_SMEAR_VARIATIONS = ["lo", "hi", "2lo", "2hi", "smear5", "smear13", "sqsmear15"]
-CALO_VARIATIONS = ["cv", "alpha_p", "alpha_m", "beta_p", "beta_m", "R_p", "R_m", "R_p25", "dedxbias"]
+CALO_VARIATIONS = ["cv", "alpha_p", "alpha_m", "beta_p", "beta_m", "R_p", "R_m", "R_p25", "dedxbias", "spineQ", "spinedQ", "spineYZQ"]
 CHI2_VARIATIONS = SCALE_SMEAR_VARIATIONS + CALO_VARIATIONS + ["cafana"]
 
 # The four per-slice chi2 candidate columns, GUMP naming ("%s" is the
@@ -729,6 +729,26 @@ def _add_dedx_variations(trkhitdf, DETECTOR, ismc, do_calo_syst):
                 trkhitdf["dedx_R_p25"] = chi2pid.dedx(
                     trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc,
                     new_calo_params=calo_var_params["R_p25"])
+        elif c_var == "spineQ":
+            # SPINE charge scale + smearing on the calibrated, pre-gain hit
+            # charge (both detectors; see chi2pid.SPINEQ_CHARGE_VARIATIONS)
+            trkhitdf["dedx_spineQ"] = chi2pid.dedx(
+                trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc,
+                charge_var=chi2pid.SPINEQ_CHARGE_VARIATIONS[DETECTOR])
+        elif c_var == "spinedQ":
+            # as spineQ, but on the charge voxelized to 0.3 cm (dQ/dx * 0.3)
+            trkhitdf["dedx_spinedQ"] = chi2pid.dedx(
+                trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc,
+                charge_var=chi2pid.SPINEDQ_CHARGE_VARIATIONS[DETECTOR])
+        elif c_var == "spineYZQ":
+            # spineYZQ is SBND-only (Y-Z charge-scale map on top of the YZ
+            # calibration); no-op = CV on ICARUS
+            if DETECTOR == "ICARUS":
+                trkhitdf["dedx_spineYZQ"] = trkhitdf["dedx_cv"]
+            else:
+                trkhitdf["dedx_spineYZQ"] = chi2pid.dedx(
+                    trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc,
+                    charge_var=chi2pid.SPINEYZQ_CHARGE_VARIATIONS[DETECTOR])
         else:
             trkhitdf["dedx_%s" % c_var] = chi2pid.dedx(
                 trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc,

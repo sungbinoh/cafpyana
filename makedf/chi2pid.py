@@ -60,6 +60,28 @@ ICARUS_CALO_VARIATIONS = {
     "R_m": {**ICARUS_CALO_PARAMS, "R_emb": 1.25-0.02},
 }
 
+# SPINE charge-scale + smearing variation ("spineQ"), from spine-prod:
+#   SBND:   config/infer/sbnd/modifier/smearing/mod_smearing_260818.yaml
+#   ICARUS: config/infer/icarus/modifier/charge_scale/mod_charge_scale_260813.yaml
+# x is the per-hit post-calibration, pre-gain charge [ADC] (not dQ/dx). The
+# response function is applied first, then the multiplicative normal smearing.
+SPINEQ_CHARGE_VARIATIONS = {
+    "SBND": {
+        "response": lambda x: 0.9894425*x + 7.6032e-7*x*x - 2.552e-7*x*x*x + 6.74704e-11*x*x*x*x,
+        "smear": 0.15,
+    },
+    "ICARUS": {
+        "response": lambda x: 1.0279*x - 0.000287*x*x + 2.4915e-7*x*x*x - 4.522989e-11*x*x*x*x,
+        "smear": 0.14953,
+    },
+}
+
+# "spinedQ": the same response + smearing, but applied to the hit charge
+# "voxelized" to a 0.3 cm length, x = Q / (pitch / 0.3) = dQ/dx * 0.3 [ADC],
+# i.e. the charge the hit would deposit in a 3 mm SPINE voxel.
+SPINEDQ_VOXEL_LENGTH = 0.3 # cm
+SPINEDQ_CHARGE_VARIATIONS = {det: {**v, "length": SPINEDQ_VOXEL_LENGTH} for det, v in SPINEQ_CHARGE_VARIATIONS.items()}
+
 
 # dE/dx bias variation (ICARUS-only): scale the corrected dE/dx up by a
 # spline of dE/dx, taken from a TSpline3 stored under key "Spline3".
@@ -91,6 +113,49 @@ def dedx_bias_scale(dedx):
     i = np.clip(np.searchsorted(X, x) - 1, 0, len(X) - 2)
     dx = x - X[i]
     return Y[i] + dx*(B[i] + dx*(C[i] + dx*D[i]))
+
+# SBND Y-Z charge-scale variation ("spineYZQ"): a per-hit multiplicative scale
+# on the calibrated, pre-gain charge, applied on top of the YZ calibration.
+# Same layout as the SBND YZ calibration maps: TH2D "CzyHist_<plane>_<tpc>",
+# axis 0 = z, axis 1 = y. Only the collection plane (2) is provided; hits on
+# other planes or outside the map are left unscaled.
+SBND_YZ_VARIATION_F = "/pnfs/sbn/persistent/users/gputnam/gen1-osc-files/sbnd_MattMod_YZ.root"
+_sbnd_yz_var = None
+
+def _load_sbnd_yz_variation():
+    # load the maps once, lazily, so ICARUS-only or no-calo-syst runs never
+    # touch the pnfs file; read via xrootd so grid worker nodes can open it
+    global _sbnd_yz_var
+    if _sbnd_yz_var is None:
+        _f = uproot.open(SBND_YZ_VARIATION_F.replace("/pnfs", "root://fndcadoor.fnal.gov:1094/pnfs/fnal.gov/usr"))
+        _sbnd_yz_var = {}
+        for k in _f.keys(cycle=False):
+            if not k.startswith("CzyHist_"):
+                continue
+            plane, tpc = map(int, k.split("_")[1:3])
+            h = _f[k]
+            _sbnd_yz_var[(tpc, plane)] = (h.axis(0).edges(), h.axis(1).edges(), h.values())
+    return _sbnd_yz_var
+
+def sbnd_yz_variation_scale(dqdxdf):
+    maps = _load_sbnd_yz_variation()
+    scale = np.ones(len(dqdxdf))
+    tpc = dqdxdf.tpc.values
+    plane = dqdxdf.plane.values
+    for (itpc, iplane), (zedges, yedges, vals) in maps.items():
+        sel = (tpc == itpc) & (plane == iplane)
+        zbin = np.searchsorted(zedges, dqdxdf.z.values[sel]) - 1
+        ybin = np.searchsorted(yedges, dqdxdf.y.values[sel]) - 1
+        inmap = (zbin >= 0) & (zbin < vals.shape[0]) & (ybin >= 0) & (ybin < vals.shape[1])
+        s = np.ones(sel.sum())
+        s[inmap] = vals[zbin[inmap], ybin[inmap]]
+        s[~(s > 0)] = 1. # empty bins (and NaN) -> no scaling
+        scale[sel] = s
+    return pd.Series(scale, index=dqdxdf.index)
+
+SPINEYZQ_CHARGE_VARIATIONS = {
+    "SBND": {"yz_scale": sbnd_yz_variation_scale},
+}
 
 def chi2(hitdf, exprr, expdedx, experr, dedxname="dedx", rr_min=None):
     dedx_exp = pd.cut(hitdf.rr, exprr, labels=expdedx).astype(float)
@@ -130,7 +195,7 @@ def chi2_ndof(hitdf):
 
     return chi2_group.size()
 
-def dqdx(dqdxdf, gain=None, calibrate=None, isMC=False):
+def dqdx(dqdxdf, gain=None, calibrate=None, isMC=False, charge_var=None):
     if calibrate == "ICARUS": 
         # get raw dqdx
         dqdx = dqdxdf.integral / dqdxdf.pitch
@@ -212,6 +277,21 @@ def dqdx(dqdxdf, gain=None, calibrate=None, isMC=False):
     else: # if not specified, rely on input calibration
         dqdx = dqdxdf.dqdx
 
+    # charge variation (e.g. SPINEQ_CHARGE_VARIATIONS): act on the calibrated,
+    # pre-gain charge [ADC] -- Y-Z scale, response function, then smearing
+    # (each optional). The charge is taken over the hit pitch, or over a fixed
+    # "length" if given.
+    if charge_var is not None:
+        length = charge_var.get("length", dqdxdf.pitch)
+        q = dqdx * length
+        if "yz_scale" in charge_var:
+            q = q * charge_var["yz_scale"](dqdxdf)
+        if "response" in charge_var:
+            q = charge_var["response"](q)
+        if "smear" in charge_var:
+            q = q * np.random.normal(loc=1., scale=charge_var["smear"], size=q.size)
+        dqdx = q / length
+
     # apply gain
     if gain == "ICARUS":
         gains = ICARUS_CALO_PARAMS["gains"]
@@ -228,8 +308,8 @@ def dqdx(dqdxdf, gain=None, calibrate=None, isMC=False):
 
     return dqdx*gain_perhit
 
-def dedx(dqdxdf, gain=None, calibrate=None, plane=2, isMC=False, smear=-1, sqrt_smear=-1, scale=1, new_calo_params=None, dedx_bias=False):
-    dqdx_v = dqdx(dqdxdf, gain=gain, calibrate=calibrate, isMC=isMC)
+def dedx(dqdxdf, gain=None, calibrate=None, plane=2, isMC=False, smear=-1, sqrt_smear=-1, scale=1, new_calo_params=None, dedx_bias=False, charge_var=None):
+    dqdx_v = dqdx(dqdxdf, gain=gain, calibrate=calibrate, isMC=isMC, charge_var=charge_var)
     if gain == "SBND":
 
         if new_calo_params is None:
