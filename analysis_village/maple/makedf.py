@@ -1138,6 +1138,25 @@ def fetch_candidates(S, P, do_calo_syst, use_chi2=True, do_alt_chi2=False,
         subl = pd.Series(dtype=float)
     S["subl_proton_length"] = subl.reindex(S.index)
 
+    # worst-PID proton candidate: the non-muon candidate pfp with the max default
+    # (angle-blend) chi2p, i.e. the pfp that sets prot_chi2_of_prot_cand. NaN
+    # where that aggregate is NaN (any candidate with NaN chi2p, or none at all)
+    wcol = "chi2p_protblend_cafpyana"
+    wcols = ["len", "ke_proton", "dir_x", "dir_y", "dir_z"]
+    wdf = P[is_prot_cand & P[wcol].notna()]
+    if len(wdf):
+        w_ilocs = wdf[wcol].groupby(level=[0, 1]).idxmax()
+        worst = P.loc[pd.Index(w_ilocs.values), wcols].copy()
+        worst.index = w_ilocs.index
+    else:
+        worst = pd.DataFrame(columns=wcols, dtype=float)
+    worst = worst.reindex(S.index).where(S.prot_chi2_of_prot_cand.notna())
+    S["worstp_len"] = worst.len
+    S["worstp_ke"] = worst.ke_proton  # GeV, range-based (same as p_ke)
+    S["worstp_dir_x"] = worst.dir_x
+    S["worstp_dir_y"] = worst.dir_y
+    S["worstp_dir_z"] = worst.dir_z
+
     # longest other pfp: length of the longest pfp in the slice that is
     # neither the muon candidate nor the leading-length proton candidate
     # (ANY pfp counts here, candidate or not); NaN if no such pfp
