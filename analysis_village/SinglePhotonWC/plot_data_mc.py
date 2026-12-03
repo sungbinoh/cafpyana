@@ -49,20 +49,21 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, dfio  # noqa: E402
 from analysis_village.SinglePhotonWC.cutflow import add_numu_score, load as load_mc, numu_keys  # noqa: E402
-from analysis_village.SinglePhotonWC.plot_selection import GROUPS, fs  # noqa: E402
+from analysis_village.SinglePhotonWC.plot_selection import ENERGY_GROUPS, fs  # noqa: E402
 
 plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dune.mplstyle"))
 
 OFFBEAM_COLOR = "#a3a29d"
+OTHER_COLOR = "#7f5bd5"   # the MC "other" group (no reconstructable photon, cosmic / unmatched)
 UBOONE_BDT_DIR = "/home/nathanielerowe/claude-devcontainer/photons/bdt/for_claude"
 N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB, as in gump/loaddf.py
 
 _full = cuts.CHAINS["presel+uboone"]
 _names = list(_full)
 STAGES = {   # name: (cut chain, title)
-    "presel": (cuts.PRESELECTION, "preselection"),
-    "bdt": ({k: _full[k] for k in _names[:_names.index("ub_other") + 1]}, "after the uB other BDT"),
-    "final": (_full, "full selection"),
+    "presel": (cuts.PRESELECTION, "Preselection"),
+    "bdt": ({k: _full[k] for k in _names[:_names.index("ub_other") + 1]}, "After the score cuts"),
+    "final": (_full, "Full selection"),
 }
 
 def _sp(col):
@@ -182,12 +183,13 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     x_mc = values(mc, var); x_off = values(off, var)
     fin = np.isfinite(x_mc); mc, x_mc = mc[fin], x_mc[fin]; x_off = x_off[np.isfinite(x_off)]
     stacks, weights, labels, colors = [], [], [], []
-    for lab, cats, col in GROUPS:
+    for lab, cats, col in ENERGY_GROUPS:   # the slide groups of the final shower-energy plot
+        col = OTHER_COLOR if col == OFFBEAM_COLOR else col   # keep "other" apart from the off-beam grey
         m = mc.cat.isin(cats).to_numpy()
         stacks.append(x_mc[m]); weights.append(np.full(m.sum(), sc_mc)); colors.append(col)
-        labels.append("%s (%.1f)" % (lab, m.sum() * sc_mc))
+        labels.append(lab)
     stacks.append(x_off); weights.append(np.full(len(x_off), sc_off)); colors.append(OFFBEAM_COLOR)
-    labels.append("Off-beam data (%.1f)" % (len(x_off) * sc_off))
+    labels.append("off-beam data")
     pred = sum(np.histogram(x, bins, weights=w_)[0] for x, w_ in zip(stacks, weights))
     var_pred = (np.histogram(x_mc, bins)[0] * sc_mc ** 2 + np.histogram(x_off, bins)[0] * sc_off ** 2)
     if not blind:
@@ -195,7 +197,6 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     if area_norm:   # scale the prediction to the data total (blinded: to unit area)
         k = (n_on.sum() if not blind else 1.0) / max(pred.sum(), 1e-12)
         weights = [w_ * k for w_ in weights]; pred = pred * k; var_pred = var_pred * k ** 2
-        labels = [l.rsplit(" (", 1)[0] for l in labels]
     err = np.sqrt(var_pred)
     n_out = int(((x_mc < bins[0]) | (x_mc >= bins[-1])).sum() + ((x_off < bins[0]) | (x_off >= bins[-1])).sum())
 
@@ -203,17 +204,17 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     note = ""
     a.hist(stacks, bins=bins, weights=weights, stacked=True, color=colors, label=labels, edgecolor="white", linewidth=0.5)
     a.fill_between(bins, np.r_[pred - err, (pred - err)[-1]], np.r_[pred + err, (pred + err)[-1]], step="post",
-                   facecolor="none", edgecolor="#3d3c39", hatch="////", linewidth=0, label="pred. stat. uncertainty")
+                   facecolor="none", edgecolor="#3d3c39", hatch="////", linewidth=0, label="MC stat. unc.")
     c = 0.5 * (bins[1:] + bins[:-1]); w_bin = np.diff(bins) / 2
     if blind:
-        note = "   BLINDED: on-beam data not shown"
+        note = " (blinded)"
         r.text(0.5, 0.5, "blinded", transform=r.transAxes, ha="center", va="center", fontsize=fs(12), color="#b00020")
     else:
         n_out += int(((x_on < bins[0]) | (x_on >= bins[-1])).sum())
-        a.errorbar(c, n_on, yerr=np.sqrt(n_on), xerr=w_bin, fmt="o", color="k", ms=5, label="On-beam data (%d)" % n_on.sum())
+        a.errorbar(c, n_on, yerr=np.sqrt(n_on), xerr=w_bin, fmt="o", color="k", ms=5, label="on-beam data")
         ok = pred > 0
         chi2 = np.sum(((n_on - pred) ** 2 / np.maximum(n_on + var_pred, 1e-9))[ok])
-        note = "   χ²/ndf (stat.) = %.1f / %d, data/pred = %.2f" % (chi2, ok.sum(), n_on.sum() / max(pred.sum(), 1e-9))
+        note = "      data / pred. %.2f, χ²/ndf %.0f / %d" % (n_on.sum() / max(pred.sum(), 1e-9), chi2, ok.sum())
         r.errorbar(c[ok], n_on[ok] / pred[ok], yerr=np.sqrt(n_on[ok]) / pred[ok], xerr=w_bin[ok], fmt="o", color="k", ms=4)
     rel = np.where(pred > 0, err / np.maximum(pred, 1e-9), 0)
     r.fill_between(bins, np.r_[1 - rel, 1 - rel[-1]], np.r_[1 + rel, 1 + rel[-1]], step="post", color="#c9c8c3", alpha=0.6, linewidth=0)
@@ -222,8 +223,9 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     a.set_ylabel("area-normalised" if area_norm and blind else
                  "candidates / bin" if area_norm else "candidates / bin")
     a.set_ylim(bottom=0)
-    a.legend(fontsize=fs(10), loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)
-    a.set_title("%s%s%s" % (title, (", prediction area-normalised to data" if not blind else ", area-normalised") if area_norm else "", note), loc="left", fontsize=fs(12),
+    h, l = a.get_legend_handles_labels()
+    a.legend(h[::-1], l[::-1], fontsize=fs(12), loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)   # stack order
+    a.set_title("%s%s%s" % (title, ", shape only" if area_norm else "", note), loc="left", fontsize=fs(13),
                 color="#b00020" if blind else "k")
     fig.savefig(os.path.join(out, "%s_%s%s.png" % (stage, name, "_areanorm" if area_norm else "")), dpi=120, bbox_inches="tight")
     plt.close(fig)
