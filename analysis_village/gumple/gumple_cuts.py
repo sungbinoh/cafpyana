@@ -525,7 +525,8 @@ def maple_cut_chain(recodf, DETECTOR=None, det_run=None, variation=None):
 
     ### base chain, split on candidate-pfp multiplicity into the exclusive
     ### gump (1u1p, n_pfp==2) and maple (1uN>1p, n_pfp>2) selections
-    base_sel = presel_mask & cosmic_mask & flash_mask & trk_mask & cut_muon & cut_protons
+    ### the cosmic cut (opening angle + CRT-hit veto) is applied to gump (1p) ONLY
+    base_sel = presel_mask & flash_mask & trk_mask & cut_muon & cut_protons
 
     return pd.DataFrame({
         "cut_presel": presel_mask,
@@ -535,6 +536,6 @@ def maple_cut_chain(recodf, DETECTOR=None, det_run=None, variation=None):
         "cut_muon": cut_muon,
         "cut_protons": cut_protons,
         "cut_far_shw": cut_far_shw,
-        "gump_sel": base_sel & (recodf.n_pfp == 2),
+        "gump_sel": base_sel & cosmic_mask & (recodf.n_pfp == 2),
         "maple_sel": base_sel & cut_far_shw & (recodf.n_pfp > 2),
     }, index=recodf.index)

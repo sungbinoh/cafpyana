@@ -24,7 +24,9 @@ Runs the full plot set for one detector ("SBND", "ICARUS Run2" or
     "Simple Cosmic Rej." (FV & nu_score > 0.6) is a standalone stage, not
     part of the selection chain.
     The PID stage is split on proton multiplicity: "PID 1p" (n_pfp == 2,
-    the GUMP selection) and "PID Np" (n_pfp > 2, the MAPLE selection).
+    the GUMP selection), "PID Mp" (n_pfp > 2, the MAPLE selection) and
+    "PID Np" (= 1p OR Mp). The cosmic cut (opening angle + CRT-hit veto)
+    applies to 1p ONLY, never to Mp.
   * 6 selection stages x 4 chi2 variables, broken down by true PDG
 
   2026-08-25: the muon-MOMENTUM and neutrino-energy comparisons (mu_p,
@@ -715,7 +717,8 @@ def pid_cut_mp(d):
 
 
 def pid_cut_np(d):
-    return pid_cut(d) & (d.n_pfp >= 2)
+    # 1p OR Mp: the cosmic cut (opening angle + CRT-hit veto) is on 1p only
+    return pid_cut_1p(d) | pid_cut_mp(d)
 
 
 # The two-prong stage split the same way, mirroring the PID stages (Mp drops

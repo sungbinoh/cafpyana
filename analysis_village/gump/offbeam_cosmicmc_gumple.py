@@ -113,26 +113,27 @@ def contained(d):
     return FV(d)
 
 
-def cosmic_rej(d):
-    return contained(d) & gc.cosmic_cut(d)
+# The cosmic cut (opening angle + CRT-hit veto) applies to 1p ONLY, never to Mp.
+def cosmic_rej(d, cosmic_cut=True):
+    return contained(d) & gc.cosmic_cut(d) if cosmic_cut else contained(d)
 
 
-def twoprong_cut(d):
-    return cosmic_rej(d) & gc.trk_cut(d)
+def twoprong_cut(d, cosmic_cut=True):
+    return cosmic_rej(d, cosmic_cut=cosmic_cut) & gc.trk_cut(d)
 
 
-def pid_cut(d):
-    return twoprong_cut(d) & gc.pid_cut(d)
+def pid_cut(d, cosmic_cut=True):
+    return twoprong_cut(d, cosmic_cut=cosmic_cut) & gc.pid_cut(d)
 
 
 def pid_cut_1p(d):
     return pid_cut(d) & (d.n_pfp == 2)
 
-def pid_cut_np(d):
-    return pid_cut(d) & (d.n_pfp >= 2)
-
 def pid_cut_mp(d):
-    return pid_cut(d) & (d.n_pfp > 2)
+    return pid_cut(d, cosmic_cut=False) & (d.n_pfp > 2)
+
+def pid_cut_np(d):
+    return pid_cut_1p(d) | pid_cut_mp(d)
 
 
 CUTS = [contained, cosmic_rej, twoprong_cut, pid_cut_1p, pid_cut_np, pid_cut_mp]

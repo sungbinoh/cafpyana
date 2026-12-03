@@ -116,7 +116,7 @@ PROTON_SEL_STAGE = {
     "1p":   "PID 1p",   # n_pfp == 2, the GUMP selection
     "Mp":   "PID Mp",   # n_pfp > 2, no cosmic cut: the MAPLE selection
     "Np":   UNION_STAGE,  # PID 1p OR PID Mp (add_union_stage)
-    ">1p":  "PID Np",   # n_pfp >= 2 with the cosmic cut throughout
+    ">1p":  "PID Np",   # n_pfp >= 2, = PID 1p OR PID Mp (cosmic cut on 1p only)
     ">=1p": None,       # multiplicity-inclusive; no stage column yet (blinded anyway)
 }
 

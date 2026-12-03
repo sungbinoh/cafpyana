@@ -27,7 +27,8 @@ on the full on-beam data samples:
   * ICARUS-West-Run2+4   -- West cryostat (slc_vtx_x > 0) of both runs, divided by
                             the common Run 2+4 average, with a broken x-axis
 
-Selections: PID Np, i.e. FV & cosmic rejection & two-prong & PID & flash & n_pfp >= 2
+Selections: PID Np = 1p OR Mp, i.e. FV & two-prong & PID & flash & n_pfp >= 2, with the
+cosmic cut (opening angle + CRT-hit veto) on 1p only -- Mp has no cosmic cut
 (mcdata_comparison_gumple.pid_cut_np plus the flash cut applied at selection time), and
 its exclusive split into 1p (n_pfp == 2) and Mp (n_pfp > 2), as in
 signalbox_systematics_gumple.py. Every plot is made for each selection; Np keeps the
@@ -123,7 +124,9 @@ def FV(df):
 
 
 def selection_np(df):
-    return FV(df) & gc.cosmic_cut(df) & gc.trk_cut(df) & gc.pid_cut(df) & gc.flash_cut(df) & (df.n_pfp >= 2)
+    # the cosmic cut (opening angle + CRT-hit veto) applies to 1p ONLY, never to Mp
+    cosmic = gc.cosmic_cut(df) | (df.n_pfp > 2)
+    return FV(df) & cosmic & gc.trk_cut(df) & gc.pid_cut(df) & gc.flash_cut(df) & (df.n_pfp >= 2)
 
 
 # ============================================================

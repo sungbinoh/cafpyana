@@ -68,8 +68,9 @@ DEFAULT_PLOTBASE = "/Users/gputnam/Work/osc/cafpyana/plots-gumple-2026-10-05-rew
 RECO = "PANDORA"
 
 # Proton-multiplicity selections. gc.trk_cut already requires n_pfp >= 2.
+# The cosmic cut (opening angle + CRT-hit veto) applies to 1p ONLY, never to Mp.
 PSEL_CUTS = {
-    "1p": lambda df: df.n_pfp == 2,
+    "1p": lambda df: (df.n_pfp == 2) & gc.cosmic_cut(df),
     "mp": lambda df: df.n_pfp > 2,
 }
 PSELS = list(PSEL_CUTS)
@@ -412,8 +413,9 @@ def makedirs(d):
 # ---------------------------------------------------------------------------
 def signalbox_base(df):
     # the notebook's signalbox() minus the proton-multiplicity cut; the flash
-    # cut is applied separately so the trigger systematic can move it
-    return gc.cosmic_cut(df) & gc.pid_cut(df) & gc.trk_cut(df) & df.cut_cathode
+    # cut is applied separately so the trigger systematic can move it. The
+    # cosmic cut (1p only) is in PSEL_CUTS["1p"], not here.
+    return gc.pid_cut(df) & gc.trk_cut(df) & df.cut_cathode
 
 
 def add_selection(df):
