@@ -119,6 +119,18 @@ MU_ENDHIT_RR_MAX = 25.0
 MU_ENDHIT_COLS = ["x", "y", "z", "rr"]
 _MU_ENDHIT_CACHE = {}
 
+# Candidate-hit mode (save_cand_hits): every collection-plane calo point of the
+# muon candidate and of all candidate protons (full tracks), with the per-hit
+# calorimetry, stashed by the evt builder and written as a separate per-hit
+# table by make_maple_cand_hit_df (index (entry, slc, pfp, hit) -> joins onto
+# evt on the (entry, slc) levels). CAND_HIT_COLS come from make_trkhitdf
+# (dedx_redo is the cafpyana-recalibrated dE/dx); CAND_HIT_EXTRA are further
+# per-hit CAF branches loaded only in this mode.
+CAND_HIT_COLS = ["x", "y", "z", "rr", "dqdx", "dedx", "dedx_redo", "pitch", "integral",
+                 "sumadc", "t", "wire", "tpc", "efield", "phi"]
+CAND_HIT_EXTRA = ["width", "mult", "start", "end", "channel"]
+_CAND_HIT_CACHE = {}
+
 CHI2_CAND_COLS = [
     "mu_chi2%s_of_mu_cand",
     "prot_chi2%s_of_mu_cand",
@@ -859,7 +871,7 @@ def PID_calcs(f, P, DETECTOR, ismc, do_calo_syst=True, do_alt_chi2=False,
 
 def fetch_candidates(S, P, do_calo_syst, use_chi2=True, do_alt_chi2=False,
                      do_cafana_chi2=False, do_ind_chi2=False, return_mu_ilocs=False,
-                     mu_trkscore_gate=True):
+                     mu_trkscore_gate=True, return_prot_cand=False):
     # ------------------------------------------------------------------
     # fixed candidates; chi2 cuts are applied post-hoc (maple_sel)
     # ------------------------------------------------------------------
@@ -1182,6 +1194,8 @@ def fetch_candidates(S, P, do_calo_syst, use_chi2=True, do_alt_chi2=False,
     S["mu_E"] = mu_E
     S["p_E"] = p_E
 
+    if return_mu_ilocs and return_prot_cand:
+        return S, mu_ilocs, is_prot_cand
     if return_mu_ilocs:
         return S, mu_ilocs
     return S
@@ -1202,17 +1216,45 @@ def _mu_endhits(trkhitdf, mu_ilocs, rr_max=MU_ENDHIT_RR_MAX):
     hits.index = hits.index.droplevel(2)
     return hits
 
+def _cand_hits(f, trkhitdf, mu_ilocs, is_prot_cand):
+    """Collection-plane calo points (full tracks) of the muon candidate and of
+    every candidate proton, with columns CAND_HIT_COLS + CAND_HIT_EXTRA and the
+    is_mu_cand / is_prot_cand flags. Index (entry, slc, pfp, hit)."""
+    cols = CAND_HIT_COLS + CAND_HIT_EXTRA + ["is_mu_cand", "is_prot_cand"]
+    pfp = trkhitdf.index.droplevel(-1)
+    is_mu = pfp.isin(pd.Index(mu_ilocs.values)) if len(mu_ilocs) else np.zeros(len(trkhitdf), dtype=bool)
+    prot_idx = is_prot_cand.index[is_prot_cand.values.astype(bool)]
+    is_p = pfp.isin(prot_idx) if len(prot_idx) else np.zeros(len(trkhitdf), dtype=bool)
+    keep = is_mu | is_p
+    if not keep.any():
+        # int64 levels: a plain [] gives object levels (see _mu_endhits)
+        idx = pd.MultiIndex.from_arrays([np.array([], dtype=np.int64)] * 4,
+                                        names=list(trkhitdf.index.names))
+        return pd.DataFrame({c: pd.Series(dtype=bool if c.startswith("is_") else float)
+                             for c in cols}, index=idx)
+    hits = trkhitdf.loc[keep, CAND_HIT_COLS].copy()
+    extra = loadbranches(f["recTree"], [trkbranch + "calo.2.points." + c for c in CAND_HIT_EXTRA])
+    extra = extra.rec.slc.reco.pfp.trk.calo["I2"].points
+    extra.index.names = trkhitdf.index.names
+    hits = hits.join(extra[CAND_HIT_EXTRA], how="left")
+    hits["is_mu_cand"] = is_mu[keep]
+    hits["is_prot_cand"] = is_p[keep]
+    return hits[cols]
+
 # =====================================================================
 # Main evt builder
 # =====================================================================
 def make_maple_evt_df(f, selection="none", do_calo_syst=True, use_chi2=True, do_alt_chi2=False,
                       do_cafana_chi2=False, do_ind_chi2=False, save_mu_endhits=False, do_coltopo=True,
-                      mu_trkscore_gate=True):
+                      mu_trkscore_gate=True, save_cand_hits=False):
     # use_chi2: muon-candidate selection behavior -- True (default) picks the
     # legacy-GUMP min-chi2u/chi2p-ratio track (len > 40 cm), False the
     # longest chi2-free base-mask track (see _find_candidates).
     # save_mu_endhits: also stash the muon candidate's last-25cm hit positions
     # for make_maple_mu_endhit_df (which must follow this builder in DFS).
+    # save_cand_hits: also stash the full-track collection-plane hits (with
+    # calorimetry) of the muon + proton candidates for make_maple_cand_hit_df
+    # (which must follow this builder in DFS).
     # do_coltopo: add the muon candidate's end-point topology BDT score
     # coltopo_trkscore (and the ang2_med-shifted coltopo_trkscore_a2shift, MC
     # only), computed from the same end hits (see coltopo.py).
@@ -1243,11 +1285,14 @@ def make_maple_evt_df(f, selection="none", do_calo_syst=True, use_chi2=True, do_
     P, trkhitdf = PID_calcs(f, P, DETECTOR, ismc, do_calo_syst=do_calo_syst, do_alt_chi2=do_alt_chi2,
                             do_cafana_chi2=do_cafana_chi2, do_ind_chi2=do_ind_chi2,
                             return_trkhitdf=True)
-    S, mu_ilocs = fetch_candidates(S, P, do_calo_syst, use_chi2=use_chi2, do_alt_chi2=do_alt_chi2,
-                                   do_cafana_chi2=do_cafana_chi2, do_ind_chi2=do_ind_chi2,
-                                   return_mu_ilocs=True, mu_trkscore_gate=mu_trkscore_gate)
+    S, mu_ilocs, is_prot_cand = fetch_candidates(
+        S, P, do_calo_syst, use_chi2=use_chi2, do_alt_chi2=do_alt_chi2,
+        do_cafana_chi2=do_cafana_chi2, do_ind_chi2=do_ind_chi2,
+        return_mu_ilocs=True, mu_trkscore_gate=mu_trkscore_gate, return_prot_cand=True)
     if save_mu_endhits or do_coltopo:
         mu_endhits = _mu_endhits(trkhitdf, mu_ilocs)
+    if save_cand_hits:
+        cand_hits = _cand_hits(f, trkhitdf, mu_ilocs, is_prot_cand)
     del trkhitdf
 
     # ------------------------------------------------------------------
@@ -1320,6 +1365,11 @@ def make_maple_evt_df(f, selection="none", do_calo_syst=True, use_chi2=True, do_
         _MU_ENDHIT_CACHE.clear()
         _MU_ENDHIT_CACHE[f.file_path] = mu_endhits[keep]
 
+    if save_cand_hits:
+        keep = cand_hits.index.droplevel([-2, -1]).isin(S.index)
+        _CAND_HIT_CACHE.clear()
+        _CAND_HIT_CACHE[f.file_path] = cand_hits[keep]
+
     return S
 
 def make_maple_mu_endhit_df(f):
@@ -1331,6 +1381,16 @@ def make_maple_mu_endhit_df(f):
         raise RuntimeError("make_maple_mu_endhit_df: no cached muon end hits for %s -- "
                            "a save_mu_endhits=True evt builder must precede it in DFS" % f.file_path)
     return _MU_ENDHIT_CACHE.pop(f.file_path)
+
+def make_maple_cand_hit_df(f):
+    """Muon + proton candidate collection-plane hits (full tracks, per-hit
+    calorimetry; see _cand_hits), index (entry, slc, pfp, hit), for the slices
+    kept in the evt df. Requires a make_maple_evt_df(..., save_cand_hits=True)
+    builder earlier in DFS for the same file."""
+    if f.file_path not in _CAND_HIT_CACHE:
+        raise RuntimeError("make_maple_cand_hit_df: no cached candidate hits for %s -- "
+                           "a save_cand_hits=True evt builder must precede it in DFS" % f.file_path)
+    return _CAND_HIT_CACHE.pop(f.file_path)
 
 
 # thin wrappers for configs -----------------------------------------------
@@ -1367,6 +1427,11 @@ def make_maple_evt_presel_nocalo_muendhit_df(f):
 
 def make_maple_evt_presel_data_muendhit_df(f):
     return make_maple_evt_df(f, selection="presel", do_calo_syst=False, save_mu_endhits=True)
+
+# candidate-hit mode: as above, plus stash the muon + proton candidate hits for
+# make_maple_cand_hit_df (list it after the evt builder in DFS)
+def make_maple_evt_presel_data_dqdxhit_df(f):
+    return make_maple_evt_df(f, selection="presel", do_calo_syst=False, save_cand_hits=True)
 
 
 # =====================================================================
