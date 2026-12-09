@@ -1433,6 +1433,9 @@ def make_maple_evt_presel_data_muendhit_df(f):
 def make_maple_evt_presel_data_dqdxhit_df(f):
     return make_maple_evt_df(f, selection="presel", do_calo_syst=False, save_cand_hits=True)
 
+def make_maple_evt_presel_dqdxhit_df(f):
+    return make_maple_evt_df(f, selection="presel", do_calo_syst=True, save_cand_hits=True)
+
 
 # =====================================================================
 # mcnu builder
