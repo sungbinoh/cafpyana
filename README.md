@@ -6,9 +6,9 @@ For more details and instructions, please check [wiki](https://github.com/sungbi
 
 ## **Important for Analyzers!!!**
 
-For analyses based on Gen 1 samples (v10_06_*): please use `dev_sbnd_gen1` branch.
+Gen 2 samples (v10_14_* — recommended): Please use the dev_sbnd_gen2 branch. All new analyses should use this branch, and existing users are strongly encouraged to migrate to Gen 2.
 
-For anlayses based on Gen 2 samples (v10_14_*): please use `dev_sbnd_gen2` branch.
+Gen 1 samples (v10_06_* — legacy/deprecated): Use the dev_sbnd_gen1 branch only if your analysis strictly requires Gen 1 samples. This branch is no longer actively developed and is maintained for legacy support only.
 
 The `main` branch aims compatibility to the latest SBND samples.
 
