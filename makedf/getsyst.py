@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import awkward as ak
 import hashlib
+import struct
 
 CHUNK_SIZE = "10 MB"
 
@@ -23,6 +24,64 @@ def _read_wgt_metadata(f):
     wgt_types = f["globalTree"]["global/wgts/wgts.type"].arrays(library="np")["wgts.type"][0]
     wgt_nuniv = f["globalTree"]["global/wgts/wgts.nuniv"].arrays(library="np")["wgts.nuniv"][0]
     return wgt_names, wgt_types, wgt_nuniv
+
+
+# From https://github.com/gputnam/cafpyana/blob/GUMP/makedf/getsyst.py
+def _read_wgt_map_vals(globalTree, wgt_names):
+    """Parameter values of each weight universe, from globalTree wgts.map.
+
+    Returns {pset name: [vals of each param]}. uproot cannot deserialize
+    wgts.map (a member-wise streamed vector<SRWeightMapEntry> per pset), so
+    walk the raw entry-0 bytes:
+      [bytecount][version|kStreamedMemberWise][class version]
+      per pset: int n; n x SRWeightParam (bytecounted);
+                vals block: [bytecount][version] n x (int len, float32[len])
+    """
+    def bytecount(pos):
+        c, = struct.unpack(">I", d[pos:pos+4])
+        if not c & 0x40000000:
+            raise ValueError("wgts.map: expected bytecount at byte %i" % pos)
+        return c & ~0x40000000
+
+    # Read basket 0 by hand rather than with TBranch.basket(): that passes the
+    # numpy-int fBasketSeek through to the XRootD (fsspec) source, which
+    # rejects non-python-int offsets
+    branch = globalTree["global/wgts/wgts.map"]
+    start = int(branch.member("fBasketSeek")[0])
+    stop = start + int(branch.basket_compressed_bytes(0))
+    chunk = branch.file.source.chunk(start, stop)
+    basket = uproot.models.TBasket.Model_TBasket.read(
+        chunk, uproot.source.cursor.Cursor(start), {"basket_num": 0},
+        branch.file, branch.file, branch)
+    d = basket.data.tobytes()
+    end = 4 + bytecount(0)
+    vers, = struct.unpack(">H", d[4:6])
+    if not vers & 0x4000:
+        raise ValueError("wgts.map: expected member-wise streaming")
+    pos = 8
+
+    ret = {}
+    for name in wgt_names:
+        n, = struct.unpack(">i", d[pos:pos+4])
+        pos += 4
+        for _ in range(n): # skip the SRWeightParam's
+            pos += 4 + bytecount(pos)
+        vals = []
+        if n > 0:
+            vals_end = pos + 4 + bytecount(pos)
+            pos += 6
+            for _ in range(n):
+                nval, = struct.unpack(">i", d[pos:pos+4])
+                pos += 4
+                vals.append(np.frombuffer(d[pos:pos+4*nval], dtype=">f4").astype(float))
+                pos += 4*nval
+            if pos != vals_end:
+                raise ValueError("wgts.map: failed to decode vals of %s" % name)
+        ret[name] = vals
+
+    if pos != end:
+        raise ValueError("wgts.map: decoded %i of %i bytes" % (pos, end))
+    return ret
 
 
 def _build_isyst_map(wgt_nuniv):
@@ -54,13 +113,16 @@ def _iter_filtered_wgts(rec_tree, nuniv, isyst_map, needed_syst_indices, step_si
 
 
 def getsyst(f, systematics, nuind, multisim_nuniv=100, slim=False, slimname="slim"):
-    if "globalTree" not in f:
+    if "globalTree" not in f or len(nuind) == 0: # e.g. data
         return pd.DataFrame(index=nuind.index)
 
     nuidx = pd.MultiIndex.from_arrays([nuind.index.get_level_values(0), nuind])
     wgt_names, wgt_types, wgt_nuniv = _read_wgt_metadata(f)
     isyst_map = _build_isyst_map(wgt_nuniv)
     nuniv = wgt_nuniv.sum()
+    # sigma value of each weight. The order differs between knobs: SBN_v1 multisigma is
+    # [-1,+1,-2,+2,-3,+3] and SBN_v3 is [+1,-1,+2,-2,+3,-3]
+    wgt_vals = None if slim else _read_wgt_map_vals(f["globalTree"], wgt_names)
 
     needed_syst_indices = {wgt_names.index(s) for s in systematics if s in wgt_names}
     if len(needed_syst_indices) != len(systematics):
@@ -111,30 +173,33 @@ def getsyst(f, systematics, nuind, multisim_nuniv=100, slim=False, slimname="sli
                     .pivot_table(values="wgt", index=["entry", "inu"], columns="iwgt")
                 )
 
-                for isigma in range(nsigma):
-                    s_ps = pivoted.iloc[:, 2 * isigma].rename((s, "ps%i" % (isigma + 1)))
-                    s_ms = pivoted.iloc[:, 2 * isigma + 1].rename((s, "ms%i" % (isigma + 1)))
+                if slim:  # use the first weight as 1 sigma
+                    s_ps = pivoted.iloc[:, 0]
+                    for i in range(multisim_nuniv):
+                        seed_input = s + str(i)
+                        seed_int = int(hashlib.md5(seed_input.encode('utf-8')).hexdigest(), 16) % (2**32)
+                        np.random.seed(seed_int)
+                        wgt = 1 + (s_ps - 1) * np.random.normal(0, 1)
+                        wgt = np.maximum(wgt, 0)
+                        col = (slimname, f"univ_{i}")
+                        systs_slim.loc[wgt.index, col] = systs_slim.loc[wgt.index, col] * wgt
+                    continue
 
-                    if slim and isigma == 0:  # use ps1
-                        for i in range(multisim_nuniv):
-                            seed_input = s + str(i)
-                            seed_int = int(hashlib.md5(seed_input.encode('utf-8')).hexdigest(), 16) % (2**32)
-                            np.random.seed(seed_int)
-                            wgt = 1 + (s_ps - 1) * np.random.normal(0, 1)
-                            wgt = np.maximum(wgt, 0)
-                            col = (slimname, f"univ_{i}")
-                            systs_slim.loc[wgt.index, col] = systs_slim.loc[wgt.index, col] * wgt
+                sigmas = wgt_vals[s][0] if len(wgt_vals[s]) == 1 else []
+                iwgt_of_sigma = {int(round(v)): i for i, v in enumerate(sigmas) if abs(v - round(v)) < 1e-3}
+                has_all = len(iwgt_of_sigma) == nwgt and all((sign * (i + 1)) in iwgt_of_sigma for i in range(nsigma) for sign in (1, -1))
+                if has_all:
+                    for isigma in range(1, nsigma + 1):
+                        this_systs.append(pivoted.iloc[:, iwgt_of_sigma[isigma]].rename((s, "ps%i" % isigma)))
+                        this_systs.append(pivoted.iloc[:, iwgt_of_sigma[-isigma]].rename((s, "ms%i" % isigma)))
+                    # check if we also saved the 0-sigma weight, otherwise assume it's one
+                    if 0 in iwgt_of_sigma:
+                        this_systs.append(pivoted.iloc[:, iwgt_of_sigma[0]].rename((s, "cv")))
                     else:
-                        this_systs.append(s_ps)
-                        this_systs.append(s_ms)
-
-                # check if we also saved the 0-sigma weight. This is conventionally put last
-                if nwgt % 2 != 0:
-                    s_cv = pivoted.iloc[:, nwgt - 1].rename((s, "cv"))
-                    this_systs.append(s_cv)
-                # otherwise, assume it's one
-                else:
-                    this_systs.append(pd.Series(1, index=pivoted.index, name=(s, "cv")))
+                        this_systs.append(pd.Series(1, index=pivoted.index, name=(s, "cv")))
+                else:  # not +/- sigma pairs, keep the order in the file
+                    for i in range(nwgt):
+                        this_systs.append(pivoted.iloc[:, i].rename((s, "univ_%i" % i)))
 
             elif wgt_types[isyst] == 0:  # multisim
                 this_wgts = filtered.wgt.groupby(level=[0, 1]).head(multisim_nuniv)
@@ -169,6 +234,25 @@ def getsyst(f, systematics, nuind, multisim_nuniv=100, slim=False, slimname="sli
 
     if not syst_chunks:
         return pd.DataFrame(index=nuind.index)
+
+    systs = []
+    for _, chunks in syst_chunks.items():
+        if len(chunks) == 1:
+            systs.append(chunks[0])
+        else:
+            merged = pd.concat(chunks, axis=0)
+            merged.name = chunks[0].name
+            systs.append(merged)
+
+    systs = pd.concat(systs, axis=1)
+    if not systs.index.is_unique:
+        raise Exception("Internal error: non-unique (entry, inu) index after chunk merge")
+
+    s_idx = systs.index.get_indexer(nuidx)
+    systs_match = systs.iloc[s_idx]
+    systs_match.loc[s_idx < 0, :] = 1.
+    systs_match.index = nuind.index
+    return systs_match
 
 def print_syst_all(f):
     if "globalTree" not in f:

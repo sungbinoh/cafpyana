@@ -127,6 +127,20 @@ def make_mcnudf(f, include_weights=False, multisim_nuniv=100, genie_multisim_nun
 
     return mcdf
 
+# Systematic weights only, one row per true neutrino with the same index as make_mcnudf
+def make_nuind(f):
+    nudf = loadbranches(f["recTree"], ["rec.mc.nu.pdg"]).rec.mc.nu
+    return pd.Series(nudf.index.get_level_values(1), index=nudf.index, name="ind")
+
+def make_geniesystdf(f, systematics=geniesyst.ar25p_genie_systematics, multisim_nuniv=100):
+    return geniesyst.geniesyst(f, make_nuind(f), multisim_nuniv=multisim_nuniv, systematics=systematics)
+
+def make_fluxsystdf(f, multisim_nuniv=100):
+    return bnbsyst.bnbsyst(f, make_nuind(f), multisim_nuniv=multisim_nuniv)
+
+def make_g4systdf(f, multisim_nuniv=100):
+    return g4syst.g4syst(f, make_nuind(f), multisim_nuniv=multisim_nuniv)
+
 def make_mevprtlwgtdf(f):
     return make_mevprtldf(f, include_weights=True, multisim_nuniv=100)
 
@@ -358,8 +372,36 @@ def make_trktruehitdf(f, plane=2):
 
     return df
 
-def make_slcdf(f):
-    slcdf = loadbranches(f["recTree"], slcbranches)
+def make_pfpcalodf_plane0(f):
+    return make_pfpcalodf(f, 0)
+
+def make_pfpcalodf_plane1(f):
+    return make_pfpcalodf(f, 1)
+
+def make_pfpcalodf_plane2(f):
+    return make_pfpcalodf(f, 2)
+
+def make_pfpcalodf(f, plane=2, trkScoreCut=0.4):
+    """One row per calorimetry hit on the given plane, only for pfps with trackScore > trkScoreCut."""
+    df = make_trkhitdf(f, plane)
+
+    # Add in the true charge/energy of each hit, if the CAF has it
+    if trktruehitbranches_perplane(plane)[0] in f["recTree"].keys():
+        df = df.join(make_trktruehitdf(f, plane))
+
+    trkscore = loadbranches(f["recTree"], [pfpbranch + "trackScore"]).rec.slc.reco.pfp.trackScore
+    pass_pfps = trkscore.index[trkscore > trkScoreCut]
+
+    # drop the hit index to match hits to their (entry, slc, pfp)
+    return df[df.index.droplevel(-1).isin(pass_pfps)]
+
+def make_slcdf_barycenterFM(f):
+    # SBND only. ICARUS CAFs do not have all of barycenterFMbranches
+    # chi2 is left out because score = 1 / chi2
+    return make_slcdf(f, slcbranches + [b for b in barycenterFMbranches if b != "rec.slc.barycenterFM.chi2"])
+
+def make_slcdf(f, branches=slcbranches):
+    slcdf = loadbranches(f["recTree"], branches)
     slcdf = slcdf.rec
     slc_mcdf = make_mcdf(f, slc_mcbranches, slc_mcprimbranches)
     slc_mcdf.columns = pd.MultiIndex.from_tuples([tuple(["slc", "truth"] + list(c)) for c in slc_mcdf.columns])
@@ -443,6 +485,12 @@ def make_mcdf(f, branches=mcbranches, primbranches=mcprimbranches):
 def make_mcprimdf(f):
     mcprimdf = loadbranches(f["recTree"], mcprimbranches)
     return mcprimdf
+
+def make_trueparticledf(f):
+    trueparticledf = loadbranches(f["recTree"], trueparticlebranches).rec.true_particles
+    # Keep only particles from neutrino interactions. interaction_id is the index of the true neutrino,
+    # and -1 for cosmics. In Gen2 MC this is the same as G4ID // 10000000 == 1.
+    return trueparticledf[trueparticledf.interaction_id >= 0]
 
 def make_mcprimvisEdf(f):
     mcprimvisEdf = loadbranches(f["recTree"], mcprimvisEbranches)
